@@ -372,3 +372,7 @@ Apify Runsの確認場所が分からないとの回答後、ユーザーがPers
 実SDKをesbuildで束ねてworkerdへ載せ、全外部送信をローカル模擬サービスへ閉じて再現。現行ApifyClientのNode/proxy-agent経路は最初のHTTPS GETで `Protocol https not supported / expected http` のTypeErrorとなり、外部送信0回だった。fetch adapterだけへ切り替えるとSDKがArrayBufferを空と判定してresponse.dataを失う別問題も再現。fetch adapter＋manual redirect＋ArrayBufferをBufferへ正規化する専用liveクライアントに変更し、HTTPSメタデータ取得、cap/build付きPOST、ページング、DELETE、302/401/429/503の転送・retry拒否がworkerdで成功。CLI/旧プロバイダーのNodeクライアントは変更しない。実SDK回帰テストのためesbuildは既に入っている同一0.28.2を直接devDependencyに明示した。
 
 併せて管理者専用 /admin/live-status を準備。本人の最新分析だけをSELECTし、状態、取得・プロフィールRun記録件数／ID保存件数、判定済み人数、未確定AI応答の有無、操作段階を表示する。個別データ・URL・キー・Run IDの値は表示せず、再開ボタンや予約解除は付けない。現在の停止が本当に有料開始前かは、実環境の保存状態をこの画面で照合してから判断する。Workflowsには固定LIVE_FLOW_FAILED／段階／理由コードのログを追加し、生のSDKエラーはステップへ残さない。修正配置だけで停止済みWorkflowを再起動しない。
+
+修正PR#7 https://github.com/beino-jp/snsanalysis/pull/7 を作成・添付。型チェック、関連16テスト、Cloudflare向けビルド、明示configのWrangler dry-run成功。最終head 9f692d5のCI verify 2件でDBを含む全検証がSUCCESSとなったことを確認し、SHA指定でsquash mergeした。mainは48ebdc82fd9087d2007dc352d50b73f85e56d828、対象headとのツリー一致も確認。続きのブランチはorigin/mainからcodex/live-stop-verification。今回のApify料金や停止分析の実保存状態は未確認のままで、予約を解除したり新たな実行を起動したりしていない。
+
+ユーザーにはApifyのRuns画面で場所が合っていること、No Actor runsの表示と累計$0.16を今回の費用と同一視しないことを説明済み。次はCloudflareの最新PR#7が準備完了になった後、https://test.beino-insight.com/admin/live-status を本人の管理者ログインで開いた画面を確認する。特に取得段階created/ready、Run記録0、AI応答なし、operationsのacquire:startedだけかを見る。これは状態確認であり再実行ではない。再開実装はまだなく、既存Workflowが元バージョンを保持する点や外部実行記録を確認せずに古いWorkflowの再実行・記録削除・予約解除を案内しない。
