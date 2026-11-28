@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { withDatabaseUrl } from '../src/server/db';
 import { runLiveStage, stopLive } from '../src/server/live/pipeline';
+import {reportLiveFailure} from '../src/server/live/failure';
 interface Env {HYPERDRIVE:{connectionString:string}}
 export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string}>{
   async run(event:WorkflowEvent<{id:string}>,step:WorkflowStep){
@@ -10,7 +11,8 @@ export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string}>{
     try{
       for(const stage of ['acquire','profiles',...Array.from({length:20},(_,i)=>i),'finish'] as const){
         await step.do(`live-${stage}`,{retries:{limit:0,delay:'1 second'},timeout:'5 minutes'},async()=>{
-          await db(()=>runLiveStage(id,stage));
+          try{await db(()=>runLiveStage(id,stage));}
+          catch(error){reportLiveFailure(id,String(stage),error);throw Error('LIVE_STAGE_FAILED');}
           return {saved:true}; // No profile text, usernames, or response bodies in Workflow state.
         });
       }

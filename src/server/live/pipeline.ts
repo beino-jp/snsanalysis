@@ -1,4 +1,4 @@
-import { ApifyClient } from 'apify-client';
+import { liveApifyClient } from './apify-client';
 import OpenAI from 'openai';
 import { zodResponseFormat } from 'openai/helpers/zod';
 import { query } from '../db';
@@ -40,7 +40,7 @@ export async function runLiveStage(id:string,stage:'acquire'|'profiles'|'finish'
     return;
   }
   await paidOnce(id,String(stage),async()=>{
-    const client=new ApifyClient({token:process.env.APIFY_TOKEN,maxRetries:0});
+    const client=liveApifyClient(process.env.APIFY_TOKEN!);
     if(stage==='acquire'){
       await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
       Object.assign(state,{startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0});

@@ -1,0 +1,14 @@
+const known=new Set(['COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
+export function liveFailureReason(error:unknown){
+ if(!error||typeof error!=='object')return 'UNCLASSIFIED';
+ const e=error as {code?:unknown;message?:unknown;name?:unknown;statusCode?:unknown};
+ if(typeof e.code==='string'&&known.has(e.code))return e.code;
+ if(typeof e.message==='string'&&known.has(e.message))return e.message;
+ if(e.message==='Protocol "https:" not supported. Expected "http:"')return 'HTTPS_TRANSPORT_UNSUPPORTED';
+ if(typeof e.statusCode==='number'&&Number.isInteger(e.statusCode)&&e.statusCode>=300&&e.statusCode<=599)return `PROVIDER_HTTP_${e.statusCode}`;
+ if(e.name==='TypeError')return 'RUNTIME_TYPE_ERROR';
+ return 'UNCLASSIFIED';
+}
+export function reportLiveFailure(id:string,stage:string,error:unknown){
+ console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:/^(?:acquire|profiles|finish|dispatch|[0-9]|1[0-9])$/.test(stage)?stage:'unknown',reason:liveFailureReason(error)}));
+}
