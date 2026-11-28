@@ -352,3 +352,7 @@ OpenAI公式モデル仕様 https://developers.openai.com/api/docs/models/gpt-4.
 次の対象について「前回送ったものでいい」と回答。公開ソースではなく既存のignored .live-test.local.jsonのpostUrlを読み、前回URLを確認できた。ユーザーにURLを再送させる必要はない。実URLや実データをこのメモ／GitHubへ追加しない。既存Macの分析済み結果は保存済みのまま、今回はクラウドの/analyze経路の小規模動作確認という目的・再取得範囲・費用を実行前に提示する。
 
 手入力を減らすため、月間API検証枠300円・既存モデルgpt-4.1-mini・入力0.4/出力1.6 USD per millionをwrangler.varsへ追加する準備を進める。ガードは現在の検証値と一致を検査し、キーやLIVE_ANALYSIS_ENABLEDのvars追加は拒否する。実行スイッチがない限り、キーが揃っていてもliveLimitsで無効になることをテストする。Secretでの有効化は対象／費用の確認後に扱う。
+
+予算・モデルの準備PR#6 https://github.com/beino-jp/snsanalysis/pull/6 を作成・添付。check:cf、型チェック、関連4テスト（ローカルのDB2件はスキップ）、明示configのWrangler dry-run成功。最終head dc2b7edのCI verify 2件でDBを含む全検証がSUCCESSとなったことを確認し、SHA指定でsquash mergeした。mainは274675f681daba90f254afb0ace7ae03c08444ea。対象headとのツリー一致を確認し、origin/mainからcodex/live-pilot-verificationを作成した。Cloudflare自動配置の完了はまだ画面で未確認。実行スイッチは無効のまま。
+
+次は、保存記録の前回投稿1本を使いクラウド/analyzeの実行経路を確認するため再取得すること、返信を除くコメント最大20・プロフィール最大20・いいねユーザー一覧対象外、1回300円予約／月間API枠300円の具体的な範囲を示して有料検証1回の確認を得る。この時点では有料検証の承認待ちで、URLの指定は受領済み。承認後は同じ費用確認を再要求せず、最新PR#6の配置成功→LIVE_ANALYSIS_ENABLED=trueをプロダクション実行時Secretに追加→/analyzeから対象URL／費用確認／一度だけ開始へ進める。実URLはignored .live-test.local.jsonだけを参照し、公開ソースへ転記しない。
