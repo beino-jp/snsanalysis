@@ -352,3 +352,23 @@ OpenAI公式モデル仕様 https://developers.openai.com/api/docs/models/gpt-4.
 次の対象について「前回送ったものでいい」と回答。公開ソースではなく既存のignored .live-test.local.jsonのpostUrlを読み、前回URLを確認できた。ユーザーにURLを再送させる必要はない。実URLや実データをこのメモ／GitHubへ追加しない。既存Macの分析済み結果は保存済みのまま、今回はクラウドの/analyze経路の小規模動作確認という目的・再取得範囲・費用を実行前に提示する。
 
 手入力を減らすため、月間API検証枠300円・既存モデルgpt-4.1-mini・入力0.4/出力1.6 USD per millionをwrangler.varsへ追加する準備を進める。ガードは現在の検証値と一致を検査し、キーやLIVE_ANALYSIS_ENABLEDのvars追加は拒否する。実行スイッチがない限り、キーが揃っていてもliveLimitsで無効になることをテストする。Secretでの有効化は対象／費用の確認後に扱う。
+
+予算・モデルの準備PR#6 https://github.com/beino-jp/snsanalysis/pull/6 を作成・添付。check:cf、型チェック、関連4テスト（ローカルのDB2件はスキップ）、明示configのWrangler dry-run成功。最終head dc2b7edのCI verify 2件でDBを含む全検証がSUCCESSとなったことを確認し、SHA指定でsquash mergeした。mainは274675f681daba90f254afb0ace7ae03c08444ea。対象headとのツリー一致を確認し、origin/mainからcodex/live-pilot-verificationを作成した。Cloudflare自動配置の完了はまだ画面で未確認。実行スイッチは無効のまま。
+
+次は、保存記録の前回投稿1本を使いクラウド/analyzeの実行経路を確認するため再取得すること、返信を除くコメント最大20・プロフィール最大20・いいねユーザー一覧対象外、1回300円予約／月間API枠300円の具体的な範囲を示して有料検証1回の確認を得る。この時点では有料検証の承認待ちで、URLの指定は受領済み。承認後は同じ費用確認を再要求せず、最新PR#6の配置成功→LIVE_ANALYSIS_ENABLED=trueをプロダクション実行時Secretに追加→/analyzeから対象URL／費用確認／一度だけ開始へ進める。実URLはignored .live-test.local.jsonだけを参照し、公開ソースへ転記しない。
+
+### 2026-11-29 クラウドの有料検証1回を承認（最新）
+
+前回投稿をクラウドで再取得する目的、投稿1本・返信除外のコメント最大20件・プロフィール最大20人・いいねユーザー一覧は対象外、1回300円枠／月間API枠300円・利用量に応じた実費を示して確認し、ユーザーが「どうぞ」と回答した。今回の有料動作確認1回は承認済み。同じ対象／費用の確認を再要求せず、必要な有効化と画面操作を進める。実行した証拠はまだないため、開始済み／完了済みとは扱わない。
+
+次の本人操作はCloudflare最新PR#6の配置が準備完了になってから、設定→ランタイム変数とシークレットのプロダクションへLIVE_ANALYSIS_ENABLED=trueをSecretとして追加してデプロイする。その後 https://test.beino-insight.com/analyze を開き、ignored記録の前回投稿URLで対象・費用を表示、既に承認された条件との一致を確認して一度だけ開始する。ブラウザ内の確認チェックは製品の実行操作であり、新たな費用承認をユーザーへ重ねて求めるものではない。停止／成否不明なら自動再試行せず予約と課金状況を調べる。
+
+### 2026-11-29 初回クラウド実分析が停止、Apify通信を調査（最新）
+
+ユーザーが実行スイッチ登録完了を報告後、/analyzeで承認済み投稿の対象・費用確認と一度だけ開始するよう案内。ユーザー画面でJST04:29:39作成の分析が「管理者の確認が必要」「処理を停止しました。費用と保存状況の確認が必要です」となっていることを確認した。今回は実開始を試みた記録が存在する。完走や費用0とは扱わず、再実行を止め、300円予約を維持する。承認範囲は同じ検証1回のまま。
+
+Apify Runsの確認場所が分からないとの回答後、ユーザーがPersonalアカウントのRuns画面を提示。「No Actor runs.」、累計Usage $0.16 / $5.00。履歴が空でも、既存コードは外部Runを削除するため、今回の費用0を証明しない。累計を今回分として説明しない。キー登録先のアカウント一致や実費はまだ未検証。
+
+実SDKをesbuildで束ねてworkerdへ載せ、全外部送信をローカル模擬サービスへ閉じて再現。現行ApifyClientのNode/proxy-agent経路は最初のHTTPS GETで `Protocol https not supported / expected http` のTypeErrorとなり、外部送信0回だった。fetch adapterだけへ切り替えるとSDKがArrayBufferを空と判定してresponse.dataを失う別問題も再現。fetch adapter＋manual redirect＋ArrayBufferをBufferへ正規化する専用liveクライアントに変更し、HTTPSメタデータ取得、cap/build付きPOST、ページング、DELETE、302/401/429/503の転送・retry拒否がworkerdで成功。CLI/旧プロバイダーのNodeクライアントは変更しない。実SDK回帰テストのためesbuildは既に入っている同一0.28.2を直接devDependencyに明示した。
+
+併せて管理者専用 /admin/live-status を準備。本人の最新分析だけをSELECTし、状態、取得・プロフィールRun記録件数／ID保存件数、判定済み人数、未確定AI応答の有無、操作段階を表示する。個別データ・URL・キー・Run IDの値は表示せず、再開ボタンや予約解除は付けない。現在の停止が本当に有料開始前かは、実環境の保存状態をこの画面で照合してから判断する。Workflowsには固定LIVE_FLOW_FAILED／段階／理由コードのログを追加し、生のSDKエラーはステップへ残さない。修正配置だけで停止済みWorkflowを再起動しない。
