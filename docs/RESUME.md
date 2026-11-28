@@ -356,3 +356,9 @@ OpenAI公式モデル仕様 https://developers.openai.com/api/docs/models/gpt-4.
 予算・モデルの準備PR#6 https://github.com/beino-jp/snsanalysis/pull/6 を作成・添付。check:cf、型チェック、関連4テスト（ローカルのDB2件はスキップ）、明示configのWrangler dry-run成功。最終head dc2b7edのCI verify 2件でDBを含む全検証がSUCCESSとなったことを確認し、SHA指定でsquash mergeした。mainは274675f681daba90f254afb0ace7ae03c08444ea。対象headとのツリー一致を確認し、origin/mainからcodex/live-pilot-verificationを作成した。Cloudflare自動配置の完了はまだ画面で未確認。実行スイッチは無効のまま。
 
 次は、保存記録の前回投稿1本を使いクラウド/analyzeの実行経路を確認するため再取得すること、返信を除くコメント最大20・プロフィール最大20・いいねユーザー一覧対象外、1回300円予約／月間API枠300円の具体的な範囲を示して有料検証1回の確認を得る。この時点では有料検証の承認待ちで、URLの指定は受領済み。承認後は同じ費用確認を再要求せず、最新PR#6の配置成功→LIVE_ANALYSIS_ENABLED=trueをプロダクション実行時Secretに追加→/analyzeから対象URL／費用確認／一度だけ開始へ進める。実URLはignored .live-test.local.jsonだけを参照し、公開ソースへ転記しない。
+
+### 2026-11-29 クラウドの有料検証1回を承認（最新）
+
+前回投稿をクラウドで再取得する目的、投稿1本・返信除外のコメント最大20件・プロフィール最大20人・いいねユーザー一覧は対象外、1回300円枠／月間API枠300円・利用量に応じた実費を示して確認し、ユーザーが「どうぞ」と回答した。今回の有料動作確認1回は承認済み。同じ対象／費用の確認を再要求せず、必要な有効化と画面操作を進める。実行した証拠はまだないため、開始済み／完了済みとは扱わない。
+
+次の本人操作はCloudflare最新PR#6の配置が準備完了になってから、設定→ランタイム変数とシークレットのプロダクションへLIVE_ANALYSIS_ENABLED=trueをSecretとして追加してデプロイする。その後 https://test.beino-insight.com/analyze を開き、ignored記録の前回投稿URLで対象・費用を表示、既に承認された条件との一致を確認して一度だけ開始する。ブラウザ内の確認チェックは製品の実行操作であり、新たな費用承認をユーザーへ重ねて求めるものではない。停止／成否不明なら自動再試行せず予約と課金状況を調べる。
