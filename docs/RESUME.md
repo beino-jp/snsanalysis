@@ -14,7 +14,7 @@
 - ユーザーが利用枠の調整を指示。月間API枠600円・1回予約300円へ調整・配置済み。使用済み20円を残して次回300円を予約できることをローカルDBで検証済み。招待保留と追加の有料分析を実行しない方針は維持する。
 - 主にPCで利用する想定とユーザーが指定。PCの操作を基本に進める。
 - ログインの連続試行を共有DBで制限し、PC画面に再試行までの待ち時間を表示する修正をPR#12で統合・配置済み。公開APIへの空入力1回で401/no-store/Cookieなしを確認。実際の先方ログインは引き続き招待後に確認する。
-- 録画レビュー用の画面調整を実装。ログイン後は全員/analyzeへそろえ、従来モックは管理者専用/admin/mockへ分離。管理者専用/analyze/demoは架空データによる再生/一時停止/手動送り/停止表示/リセットで録画でき、分析APIを呼ばない。公開配置の証拠は末尾の最新記録を参照。
+- 録画レビュー用の画面調整をPR#13で統合・テスト環境へ配置済み。ログイン後は全員/analyzeへそろえ、従来モックは管理者専用/admin/mockへ分離。管理者専用/analyze/demoは架空データによる再生/一時停止/手動送り/停止表示/リセットで録画でき、分析APIを呼ばない。公開配置の証拠は末尾の最新記録を参照。
 - 直近の録画レビューはdocs/DEMO-REVIEW.md、後続の操作テストの受け入れ条件はdocs/CLIENT-TEST.md、準備手順はdocs/TEST-ENVIRONMENT.md、先方向け説明はdocs/CLIENT-HANDOFF.md。以下は過去の経緯であり、古いVPS/ZIP手順や「実環境未配備」の記録を現在の状態と混同しない。
 
 ---
@@ -472,3 +472,7 @@ PR#12 https://github.com/beino-jp/snsanalysis/pull/12 を作成・添付。head3
 管理者専用/analyze/demoを追加。URL・12人の集計はすべて架空。上部に録画用デモの固定バナー、完了結果にも架空データを明記。実分析と同じ画面で入力済みの架空URL→費用上限の表示例→開始→3.5秒ごとの工程→結果を再現する。一時停止/手動送り/停止表示/リセットが可能。分析の見積もり・開始・履歴APIを呼ばず、ブラウザ内だけに保持し、再読込でリセット。実際の完了済み15人の結果は/analyzeの保存済み履歴から見せる。デモを実データとして紹介しない。録画手順はdocs/DEMO-REVIEW.mdを更新。
 
 ローカルPostgreSQLを含む149テスト、型チェック、Cloudflareビルド、明示configのWrangler dry-run成功。最終バンドルのworkerd/Chromiumで9ケース成功：375px/1440pxの実分析画面の模擬操作と枠不足拒否、既存の所有者/管理者/セッション/Origin制限、デモの全工程・再生/停止/リセット・分析API通信0件、履歴の遅延/失敗/GET復帰、開始応答喪失時のPOST一度だけ。一般ユーザーが/analyze/demo・/admin/mockへアクセスしても/analyzeへ戻されることを確認した。PCの工程表示とモバイルの入力/確認/結果はスクリーンショットでも確認。Nextのroute announcerもalertになるため、エラー検証はmain内のalertを対象にした。これはテストの選択範囲修正で、本番のエラー案内は変更していない。
+
+PR#13 https://github.com/beino-jp/snsanalysis/pull/13 を作成・添付。head6481ab9a9cadad5d2c2a752504e3ee9bb87fb9d7のCI verify2件がSUCCESSとなり、SHA指定でsquash mergeした。main242745e202a6524f12ecd5e2fb71e2b50a667c81と対象headのツリー一致を確認。続きはorigin/mainからcodex/verify-recording-review。PCの工程表示を通常のビューポートのスクリーンショットでも確認した。ローカルfixtureのWrangler起動元と子プロセス、PostgreSQLコンテナを停止済み。実API・実招待・本番構築は行っていない。
+
+公開/loginのNextビルドID更新と、配信CSSの共通ワークスペース/録画デモ用スタイルを確認し、テスト環境への配置を確認した。認証CookieなしのGETで/analyze/demoと/admin/mockが/loginへリダイレクトされることも確認。公開環境では分析POSTや実データの読み取りを行っていない。管理者ログイン後に/analyze/demoを開けば録画用デモを利用できる。実際のユーザー本人による録画とお客さんのOKはこれから。本番環境の作成はOK後とする。
