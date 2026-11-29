@@ -372,3 +372,17 @@ Apify Runsの確認場所が分からないとの回答後、ユーザーがPers
 実SDKをesbuildで束ねてworkerdへ載せ、全外部送信をローカル模擬サービスへ閉じて再現。現行ApifyClientのNode/proxy-agent経路は最初のHTTPS GETで `Protocol https not supported / expected http` のTypeErrorとなり、外部送信0回だった。fetch adapterだけへ切り替えるとSDKがArrayBufferを空と判定してresponse.dataを失う別問題も再現。fetch adapter＋manual redirect＋ArrayBufferをBufferへ正規化する専用liveクライアントに変更し、HTTPSメタデータ取得、cap/build付きPOST、ページング、DELETE、302/401/429/503の転送・retry拒否がworkerdで成功。CLI/旧プロバイダーのNodeクライアントは変更しない。実SDK回帰テストのためesbuildは既に入っている同一0.28.2を直接devDependencyに明示した。
 
 併せて管理者専用 /admin/live-status を準備。本人の最新分析だけをSELECTし、状態、取得・プロフィールRun記録件数／ID保存件数、判定済み人数、未確定AI応答の有無、操作段階を表示する。個別データ・URL・キー・Run IDの値は表示せず、再開ボタンや予約解除は付けない。現在の停止が本当に有料開始前かは、実環境の保存状態をこの画面で照合してから判断する。Workflowsには固定LIVE_FLOW_FAILED／段階／理由コードのログを追加し、生のSDKエラーはステップへ残さない。修正配置だけで停止済みWorkflowを再起動しない。
+
+修正PR#7 https://github.com/beino-jp/snsanalysis/pull/7 を作成・添付。型チェック、関連16テスト、Cloudflare向けビルド、明示configのWrangler dry-run成功。最終head 9f692d5のCI verify 2件でDBを含む全検証がSUCCESSとなったことを確認し、SHA指定でsquash mergeした。mainは48ebdc82fd9087d2007dc352d50b73f85e56d828、対象headとのツリー一致も確認。続きのブランチはorigin/mainからcodex/live-stop-verification。今回のApify料金や停止分析の実保存状態は未確認のままで、予約を解除したり新たな実行を起動したりしていない。
+
+ユーザーにはApifyのRuns画面で場所が合っていること、No Actor runsの表示と累計$0.16を今回の費用と同一視しないことを説明済み。次はCloudflareの最新PR#7が準備完了になった後、https://test.beino-insight.com/admin/live-status を本人の管理者ログインで開いた画面を確認する。特に取得段階created/ready、Run記録0、AI応答なし、operationsのacquire:startedだけかを見る。これは状態確認であり再実行ではない。再開実装はまだなく、既存Workflowが元バージョンを保持する点や外部実行記録を確認せずに古いWorkflowの再実行・記録削除・予約解除を案内しない。
+
+### 2026-11-30 開始前の停止を実保存画面で確認、同じ予約での復旧を準備（最新）
+
+ユーザーがPR#7のCloudflare配置成功を提示。バージョンc658fa35・トラフィック100%、build94a74564、main48ebdc8が準備完了であることを確認。続いて /admin/live-status の本人画面で、11月29日04:29:39の分析がmanual_check_required、取得段階created、投稿/コメントRun記録0・ID0、プロフィールRun記録0・ID0、判定0人、未確定AI応答なし、操作acquire:startedだけ、予約300円/利用額未確定を確認した。外部start前にRun記録を永続化する順序と一致しており、公開SDKメタデータの確認段階で止まった状態と整合する。実例外の本文は確認していないため、HTTPS SDKエラーと断定しない。Apify累計$0.16を今回分と説明しない。
+
+同じ有料検証1回は承認済み。新しい費用確認を求めず、同じ分析・投稿・予約での限定復旧を準備した。完全な空の初期チェックポイントだけを許し、旧Workflowのerrored/terminated確認後にDBロック下で再照合。旧acquire意図を改名して残し、一度限りの再開意図を保存して、新しい決定的IDのWorkflowを一度だけcreateする。旧インスタンスrestart、開始記録の無条件削除、予約の解除/追加、別分析登録は行わない。管理者・Origin・所有者・実行スイッチ/単価・同じ予算月をサーバーで検査。createの成否不明では再試行も実行中の可能性がある処理の停止も行わず、予約を保持する。
+
+管理者本人の状態確認画面に「同じ分析を再開する」を追加し、ボタンなしのGET/更新は実行しない。既存予約300円、コメント最大20・プロフィール最大20、登録済み投稿を明記。二重クリックはDBでも防ぐ。外部開始済み/成否不明/後段や別月の分析は復旧対象にしない。一般の途中再開や返金の実装ではない。
+
+専用のローカルPostgreSQL17と外部を模したWorkflow bindingを使い、並行再開一件・予約維持・所有者/管理者/Origin制限・開始記録/保存状態の競合・稼働/不明な旧Workflow拒否・create応答喪失で再発行しないことを検証。全128テスト、型チェック、Cloudflareビルドが成功。月跨ぎ拒否追加後の関連17テストも成功。公開環境の復旧と実データ完走はまだ実行していない。

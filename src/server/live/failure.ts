@@ -1,4 +1,4 @@
-const known=new Set(['COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
+const known=new Set(['COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
 export function liveFailureReason(error:unknown){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  const e=error as {code?:unknown;message?:unknown;name?:unknown;statusCode?:unknown};
@@ -10,5 +10,5 @@ export function liveFailureReason(error:unknown){
  return 'UNCLASSIFIED';
 }
 export function reportLiveFailure(id:string,stage:string,error:unknown){
- console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:/^(?:acquire|profiles|finish|dispatch|[0-9]|1[0-9])$/.test(stage)?stage:'unknown',reason:liveFailureReason(error)}));
+ console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:/^(?:acquire|profiles|finish|dispatch|recovery|[0-9]|1[0-9])$/.test(stage)?stage:'unknown',reason:liveFailureReason(error)}));
 }
