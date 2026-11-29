@@ -1,13 +1,22 @@
 "use client";
-import { useState } from "react";
+import { useEffect,useRef,useState } from "react";
 import { BarChart3, ShieldCheck, Loader2 } from "lucide-react";
 export default function LoginForm({demo=false}:{demo?:boolean}) {
   const [email, setEmail] = useState(demo ? "demo@reach.local" : ""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [retrySeconds,setRetrySeconds]=useState(0);
+  const retryAt=useRef(0);
+  const waiting=retrySeconds>0;
+  useEffect(()=>{
+    if(!waiting)return;
+    const timer=setInterval(()=>setRetrySeconds(Math.max(0,Math.ceil((retryAt.current-Date.now())/1000))),1000);
+    return()=>clearInterval(timer);
+  },[waiting]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if(busy||retrySeconds>0)return;
     setBusy(true);
     setError("");
     try {
@@ -17,6 +26,11 @@ export default function LoginForm({demo=false}:{demo?:boolean}) {
         body: JSON.stringify({ email, password }),
       });
       const b = (await r.json()) as { error?: string };
+      if(r.status===429){
+        const retry=Number(r.headers.get('Retry-After'));
+        const seconds=Number.isFinite(retry)&&retry>0?Math.min(600,Math.ceil(retry)):600;
+        retryAt.current=Date.now()+seconds*1000;setRetrySeconds(seconds);
+      }
       if (!r.ok) throw Error(b.error ?? "ログインできませんでした");
       location.href = "/";
     } catch (e) {
@@ -87,8 +101,8 @@ export default function LoginForm({demo=false}:{demo?:boolean}) {
               {error}
             </p>
           )}
-          <button className="btn primary" disabled={busy}>
-            {busy ? <Loader2 className="spin" size={18} /> : null}ログイン
+          <button className="btn primary" disabled={busy||retrySeconds>0}>
+            {busy ? <Loader2 className="spin" size={18} /> : null}{retrySeconds>0?`再試行まで ${Math.floor(retrySeconds/60)}:${String(retrySeconds%60).padStart(2,'0')}`:'ログイン'}
           </button>
           {demo && <div className="demo-help">
             <b>モックデモを試す</b>
