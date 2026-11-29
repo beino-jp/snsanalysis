@@ -49,6 +49,8 @@ test('client sees only owned aggregates and cannot open admin data or recovery',
  for(const path of ['/api/validation-reports','/api/jobs','/api/campaigns'])expect((await context.request.get(path)).ok()).toBe(false);
  const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/recover`,{headers:{origin:'https://test.example.test'}});
  expect(recovery.ok()).toBe(false);
+ await expect(page.getByRole('link',{name:'録画用デモ'})).toHaveCount(0);
+ for(const path of ['/analyze/demo','/admin/mock']){await page.goto(path);await expect(page).toHaveURL(/\/analyze$/);}
  await page.goto('/admin/live-status');await expect(page).toHaveURL(/\/login$/);
 });
 test('expired sessions and foreign origins are rejected before creating an analysis',async({context,baseURL})=>{

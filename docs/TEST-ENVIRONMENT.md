@@ -2,12 +2,15 @@
 
 2026-11-30更新。一次ゴールと検証状態は [CLIENT-TEST.md](CLIENT-TEST.md) を参照。
 
+直近はユーザー本人がこのテスト環境のUI/UXをPCで録画してお客さんへ提示する段階。[DEMO-REVIEW.md](DEMO-REVIEW.md)を先に参照する。お客さんのOK後に別の本番環境を作る予定であり、現時点で招待や本番構築を進めない。
+
 ## 現在の共有環境
 
 - URL: https://test.beino-insight.com
 - Cloudflare: beino-insight-test / 専用の分析Workflows / Hyperdrive。
 - Supabase: 専用snsanalysisプロジェクト。実認証とDB接続、管理者での実分析を確認済み。
 - 一般の招待ユーザーは /analyze が入口。管理者用のモック画面・JSON取込・生データAPIは利用させない。
+- 管理者もログイン後は/analyzeへ移動する。録画用の/analyze/demoと従来モックの/admin/mockは管理者専用。前者は分析APIを呼ばずブラウザ内の架空データで工程を再現し、後者は以前の開発用機能として明確に分離する。
 - 先方にAPIキー・ファイル・ターミナル・Dockerの準備を求めない。VPSの追加契約は不要。
 
 ## 送信保留

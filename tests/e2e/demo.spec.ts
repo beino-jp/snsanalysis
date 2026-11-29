@@ -3,6 +3,8 @@ test("mock PR registration through segmented dashboard", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("パスワード", { exact: true }).fill("local-demo");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page).toHaveURL(/\/analyze$/);
+  await page.goto("/admin/mock");
   await expect(
     page.getByRole("heading", { name: "ダッシュボード", exact: true }),
   ).toBeVisible();
@@ -64,6 +66,8 @@ test("mobile list shows details without losing list context", async ({
   await page.goto("/login");
   await page.getByLabel("パスワード", { exact: true }).fill("local-demo");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page).toHaveURL(/\/analyze$/);
+  await page.goto("/admin/mock");
   await page
     .getByRole("button", { name: "案件・ジョブ一覧", exact: true })
     .click();
@@ -92,6 +96,8 @@ test("campaign purpose to ten budgeted mock recommendations", async ({
   await page.goto("/login");
   await page.getByLabel("パスワード", { exact: true }).fill("local-demo");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page).toHaveURL(/\/analyze$/);
+  await page.goto("/admin/mock");
   await page.getByRole("button", { name: "候補を探す", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "目的から候補を探す" }),
@@ -127,6 +133,8 @@ test('URL-only registration does not require a project name or advanced options'
  await page.goto('/login');
  await page.getByLabel('パスワード',{exact:true}).fill('local-demo');
  await page.getByRole('button',{name:'ログイン',exact:true}).click();
+ await expect(page).toHaveURL(/\/analyze$/);
+ await page.goto('/admin/mock');
  await page.getByRole('button',{name:'新規分析',exact:true}).click();
  await expect(page.getByLabel('案件名',{exact:true})).not.toBeVisible();
  await page.getByRole('button',{name:'デモURLを使う'}).click();
