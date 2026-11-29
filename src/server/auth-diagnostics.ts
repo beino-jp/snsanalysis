@@ -1,6 +1,6 @@
 // Log only fixed identifiers. Provider/DB errors may contain credentials or user data.
-export type AuthStage='configuration'|'origin'|'input'|'supabase_login'|'supabase_verify'|'invitation_access'|'database_session'|'password_update'|'session_cookie';
-const reasons=new Set(['UNCLASSIFIED','TIMEOUT','INVITATION_AUTH_REQUIRED','INVALID_AUTH_ORIGIN','INVITATION_NOT_ALLOWED','PASSWORD_UPDATE_UNCONFIRMED','LINK_ALREADY_USED','DATABASE_BINDING_MISSING','LOGIN_FAILED','FORBIDDEN','INVALID_INPUT','28P01','28000','3D000','42P01','42501','ETIMEDOUT','ECONNREFUSED','ENOTFOUND','ECONNRESET']);
+export type AuthStage='configuration'|'origin'|'input'|'rate_limit'|'supabase_login'|'supabase_verify'|'invitation_access'|'database_session'|'password_update'|'session_cookie';
+const reasons=new Set(['UNCLASSIFIED','TIMEOUT','INVITATION_AUTH_REQUIRED','INVALID_AUTH_ORIGIN','INVITATION_NOT_ALLOWED','PASSWORD_UPDATE_UNCONFIRMED','LINK_ALREADY_USED','DATABASE_BINDING_MISSING','LOGIN_FAILED','LOGIN_THROTTLE_UNAVAILABLE','FORBIDDEN','INVALID_INPUT','28P01','28000','3D000','42P01','42501','ETIMEDOUT','ECONNREFUSED','ENOTFOUND','ECONNRESET']);
 function safeReason(error:unknown){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  const e=error as {code?:unknown;message?:unknown;name?:unknown};

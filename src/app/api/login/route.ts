@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticate, cookieOptions, createSession, requireOrigin } from "@/server/auth";
 import { z } from "zod";
-import {authStep,reportAuthFailure} from '@/server/auth-diagnostics';
-const attempts = new Map<string, { n: number; at: number }>();
+import {authStep,reportAuthFailure,AuthFlowError} from '@/server/auth-diagnostics';
+import {consumeLoginAttempt} from '@/server/login-rate-limit';
+const inputSchema=z.object({email:z.string().trim().toLowerCase().email().max(200),password:z.string().min(1).max(200)});
+const noStore={'Cache-Control':'no-store'};
 export async function POST(req: NextRequest) {
   try {
     await authStep('origin',requireOrigin);
@@ -10,38 +12,34 @@ export async function POST(req: NextRequest) {
     if (!origin || new URL(origin).host !== req.headers.get("host"))
       return NextResponse.json(
         { error: "アクセスが許可されていません" },
-        { status: 403 },
+        { status: 403,headers:noStore },
       );
-    const key = req.headers.get("x-forwarded-for") ?? "local";
-    const previous = attempts.get(key);
-    const record =
-      previous && Date.now() - previous.at < 600000
-        ? previous
-        : { n: 0, at: Date.now() };
-    if (record.n >= 10)
+    const text=await req.text();
+    let input:z.infer<typeof inputSchema>|null=null;
+    if(Buffer.byteLength(text)<=8192){
+      try{const parsed=inputSchema.safeParse(JSON.parse(text));if(parsed.success)input=parsed.data;}catch{}
+    }
+    const limit=await authStep('rate_limit',()=>consumeLoginAttempt(req.headers,input?.email??null));
+    if (!limit.allowed)
       return NextResponse.json(
-        { error: "時間をおいて再試行してください" },
-        { status: 429 },
+        { error: "ログインの試行が続いたため、一時的に制限しています。時間をおいてお試しください。" },
+        { status: 429,headers:{...noStore,'Retry-After':String(limit.retryAfter)} },
       );
-    record.n++;
-    attempts.set(key, record);
-    const input = z
-      .object({ email: z.string().max(200), password: z.string().max(200) })
-      .parse(await req.json());
+    if(!input)throw Error('INVALID_INPUT');
     const email = await authenticate(input.email, input.password);
-    const res = NextResponse.json({ ok: true });
+    const res = NextResponse.json({ ok: true },{headers:noStore});
     const session=await authStep('database_session',()=>createSession(email));
     await authStep('session_cookie',()=>res.cookies.set("reach-session",session,cookieOptions()));
-    attempts.delete(key);
     return res;
   } catch(error) {
     reportAuthFailure('login',error);
+    if(error instanceof AuthFlowError&&error.stage==='rate_limit')return NextResponse.json({error:'現在ログインを確認できません。時間をおいてお試しください。'},{status:503,headers:{...noStore,'Retry-After':'60'}});
     return NextResponse.json(
       {
         error:
           "ログインできませんでした。認証情報と社内アカウント設定を確認してください。",
       },
-      { status: 401 },
+      { status: 401,headers:noStore },
     );
   }
 }

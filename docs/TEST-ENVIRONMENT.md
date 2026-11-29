@@ -44,3 +44,5 @@ Playwrightのlive.spec.tsとclient-access.spec.tsを、明示的なローカルf
 - 有料API向けのブラウザ通信はテスト応答で置き換える。fixture WorkerにはLIVE_ANALYSIS_WORKFLOWのbindingを付けず、誤って開始APIへ到達しても実プロバイダーを起動できなくする。
 
 ローカルの権限制御と模擬APIのブラウザ検証は、実際の先方がSupabaseの招待メールから入る確認とは別の証拠。
+
+ログインの実POSTをローカルworkerdで検証するときは、fixtureのmainをtests/fixtures/cloudflare-local-entry.mjsにする。WranglerのHTTP開発プロキシがOriginのスキームをHTTPへ変えるため、このラッパーが偽のHTTPS終端を再現する。専用の偽Origin・偽キー・偽署名鍵・空の実分析bindingを検査し、productionのOrigin検証は変更しない。本番wrangler.jsonのmainにこのfixtureを指定しない。
