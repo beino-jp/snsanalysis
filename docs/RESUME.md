@@ -386,3 +386,7 @@ Apify Runsの確認場所が分からないとの回答後、ユーザーがPers
 管理者本人の状態確認画面に「同じ分析を再開する」を追加し、ボタンなしのGET/更新は実行しない。既存予約300円、コメント最大20・プロフィール最大20、登録済み投稿を明記。二重クリックはDBでも防ぐ。外部開始済み/成否不明/後段や別月の分析は復旧対象にしない。一般の途中再開や返金の実装ではない。
 
 専用のローカルPostgreSQL17と外部を模したWorkflow bindingを使い、並行再開一件・予約維持・所有者/管理者/Origin制限・開始記録/保存状態の競合・稼働/不明な旧Workflow拒否・create応答喪失で再発行しないことを検証。全128テスト、型チェック、Cloudflareビルドが成功。月跨ぎ拒否追加後の関連17テストも成功。公開環境の復旧と実データ完走はまだ実行していない。
+
+復旧PR#8 https://github.com/beino-jp/snsanalysis/pull/8 を作成・添付。最終head b15f2a1のCI verify 2件がSUCCESS（DB含む全128テスト）であることを確認し、SHA指定でsquash mergeした。mainはc8c8f62228eccba6bd3d7cb3f1dd6a77f5b9ba21、対象headとのツリー一致を確認。続きはorigin/mainからcodex/verify-live-recovery。ローカル検証用PostgreSQLコンテナは停止・削除済み。CloudflareのGit連携による実配置はこの時点で確認中。有料APIや再開POSTはまだ実行していない。
+
+公開環境の復旧エンドポイントを読み取りGETだけで確認し、main反映前のHTTP404からHTTP405（POSTのみの新設ルートが存在）へ変わったことを観測。Cloudflareへ新しい復旧ルートが配備されたことを確認した。認証Cookieなし・架空IDへのGETであり、再開POSTや有料APIは実行していない。次は本人が /admin/live-status を更新し、下部の「同じ分析を再開する」を一度押して /analyze の既存履歴から進行と結果を確認する。旧Workflow状態などのサーバーガードにより拒否された場合は再操作せず、LIVE_FLOW_FAILED stage=recoveryの固定理由コードを調べる。ボタンがない場合も、新規分析登録やDB記録削除は案内しない。
