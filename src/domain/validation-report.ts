@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { audienceCoverage } from "../../scripts/lib/audience-coverage.mjs";
-import { audienceSchema } from "./audience";
+import { audienceSchema,restrictAudienceInterests } from "./audience";
 const count = z.number().int().min(0).max(1e9);
 const base = {
   status: z.literal("verified"),
@@ -59,6 +59,7 @@ export function parseValidationReport(raw: unknown, url: string) {
     throw Error("ユニーク人数が取得件数を超えています");
   if (data.comments && data.comments.length !== c.summary.commentRecords) throw Error("コメント件数が記録と一致しません");
   if(data.audience){
+    data.audience.people=data.audience.people.map(restrictAudienceInterests);
     const names=new Set(data.comments?.map(c=>c.username));
     const people=data.audience.people;
     if(new Set(people.map(p=>p.username)).size!==people.length || people.some(p=>!names.has(p.username))) throw Error("属性の対象が取得記録と一致しません");
