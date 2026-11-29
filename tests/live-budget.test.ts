@@ -1,5 +1,6 @@
 import { afterAll,afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import { query,db } from '../src/server/db';
 import { liveLimits,reserveLive,settleLive,ownedLive,canReserveLive } from '../src/server/live/budget';
 import { paidOnce } from '../src/server/live/pipeline';
@@ -28,6 +29,19 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   });
   const request=(tag:string)=>({url:`https://www.instagram.com/p/TEST_${tag}/`,requestKey:randomUUID(),confirmed:true as const});
+  it('uses the deployed 600 yen cap to admit the next reservation while keeping prior spend and the per-run cap',async()=>{
+    const deployed=JSON.parse(readFileSync('wrangler.json','utf8'));
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN',deployed.vars.LIVE_MONTHLY_API_BUDGET_YEN);
+    await query('UPDATE live_budget_months SET spent_yen=20 WHERE period=$1',[period]);
+    expect(await canReserveLive()).toBe(true);
+    const results=await Promise.allSettled([reserveLive(owner,request('NEXT_A')),reserveLive(owner,request('NEXT_B'))]);
+    const admitted=results.filter(r=>r.status==='fulfilled');
+    expect(admitted).toHaveLength(1);
+    const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0];
+    expect(ledger).toEqual({spent_yen:20,reserved_yen:300});expect(await canReserveLive()).toBe(false);
+    const record=(await ownedLive(owner,(admitted[0] as PromiseFulfilledResult<{id:string}>).value.id))[0];
+    expect(record.ceiling_yen).toBe(300);
+  });
   it('reports insufficient capacity before starting, without reserving or changing balances',async()=>{
     expect(await canReserveLive()).toBe(true);
     await query('UPDATE live_budget_months SET spent_yen=20 WHERE period=$1',[period]);
