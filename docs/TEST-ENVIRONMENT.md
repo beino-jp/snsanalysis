@@ -2,6 +2,8 @@
 
 2026-11-30更新。一次ゴールと検証状態は [CLIENT-TEST.md](CLIENT-TEST.md) を参照。
 
+直近はユーザー本人がこのテスト環境のUI/UXをPCで録画してお客さんへ提示する段階。[DEMO-REVIEW.md](DEMO-REVIEW.md)を先に参照する。お客さんのOK後に別の本番環境を作る予定であり、現時点で招待や本番構築を進めない。
+
 ## 現在の共有環境
 
 - URL: https://test.beino-insight.com
