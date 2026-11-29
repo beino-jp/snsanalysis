@@ -14,7 +14,7 @@
 - ユーザーが利用枠の調整を指示。月間API枠600円・1回予約300円へ調整・配置済み。使用済み20円を残して次回300円を予約できることをローカルDBで検証済み。招待保留と追加の有料分析を実行しない方針は維持する。
 - 主にPCで利用する想定とユーザーが指定。PCの操作を基本に進める。
 - ログインの連続試行を共有DBで制限し、PC画面に再試行までの待ち時間を表示する修正をPR#12で統合・配置済み。公開APIへの空入力1回で401/no-store/Cookieなしを確認。実際の先方ログインは引き続き招待後に確認する。
-- ユーザーから録画専用デモをやめて実際に出すUIへ直す指示を受領。録画メニュー/再生操作/架空データ生成を削除し、/analyzeの投稿分析と/analyze/historyの実履歴へ統一する。旧/analyze/demoは/analyzeへ移動させる。PR#13のデモは現在の方針ではない。公開配置の証拠は末尾の最新記録を参照。
+- ユーザーから録画専用デモをやめて実際に出すUIへ直す指示を受領。PR#14で録画メニュー/再生操作/架空データ生成を削除・テスト環境へ反映済み。/analyzeの投稿分析と/analyze/historyの実履歴へ統一し、旧/analyze/demoは/analyzeへ移動する。PR#13のデモは撤去済み。公開配置の証拠は末尾の最新記録を参照。
 - 直近のお客さん向け画面の確認はdocs/CUSTOMER-REVIEW.md、後続の操作テストの受け入れ条件はdocs/CLIENT-TEST.md、準備手順はdocs/TEST-ENVIRONMENT.md、先方向け説明はdocs/CLIENT-HANDOFF.md。以下は過去の経緯であり、古いVPS/ZIP手順や「実環境未配備」の記録を現在の状態と混同しない。
 
 ---
@@ -486,3 +486,7 @@ PR#13 https://github.com/beino-jp/snsanalysis/pull/13 を作成・添付。head6
 /analyze/historyを新設し、入力画面から独立して本人の保存済み履歴/集計を閲覧できるようにした。履歴には入力欄/費用確認/開始ボタンを表示しない。「新しい投稿を分析」で/analyzeへ戻る。工程と結果は実APIの保存状態だけを使い、所有者の絞り込み・予算予約・課金処理は変更しない。録画専用に作った架空集計はtests/fixtures/customer-view.tsへ移し、テストでのみ使用する。通常操作と提示手順はdocs/CUSTOMER-REVIEW.mdへ記録、旧DEMO-REVIEW.mdは廃止案内とした。
 
 ローカルPostgreSQLを含む149テスト、型チェック、Cloudflareビルド、明示configのWrangler dry-run成功。ローカルworkerd/Chromiumの10ケースで、375px/1440pxの通常メニュー・履歴遷移・旧URLから通常入力への移動・再読込でPOSTなし、実APIの状態が変わらない限り工程も変わらないこと、停止時に結果を生成しないこと、所有者/管理者制限、通信失敗と受付不明時の案内、枠不足の開始拒否を確認。PCとスマホの履歴画面を画像でも確認した。UI確認にはローカルのテスト応答だけを使い、公開環境の有料APIを呼ばない。先方招待・許可リスト変更・本番構築・追加取得は行っていない。
+
+PR#14 https://github.com/beino-jp/snsanalysis/pull/14 を作成・添付。head615e26050c879775526c59c831d134f4bac4517fのCI verify2件がSUCCESSとなり、SHA指定でsquash mergeした。main0d184ea0e5815f9444e67d780d089d9aaa496096と対象headのツリー一致を確認。続きはorigin/mainからcodex/verify-customer-workspace。ローカルfixtureのWrangler起動元/子プロセスとPostgreSQLを停止済み。先方招待・本番構築・追加の有料分析は行っていない。
+
+公開/loginのNextビルドID更新と、配信CSSから録画専用バナーのスタイルがなくなったことを確認。認証なしのGETで/analyze/historyが/loginへ、旧/analyze/demoが/analyzeへ移動することも確認し、テスト環境への反映を確認した。公開環境で実データの取得/分析POSTは行っていない。今後案内する入口はhttps://test.beino-insight.com/analyze、保存済みの履歴はhttps://test.beino-insight.com/analyze/history。録画専用ページ・架空結果を製品として提示しない。本人が通常UIを録画し、お客さんのOK後に本番環境を作る順序は維持する。
