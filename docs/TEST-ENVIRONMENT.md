@@ -10,6 +10,7 @@
 - Cloudflare: beino-insight-test / 専用の分析Workflows / Hyperdrive。
 - Supabase: 専用snsanalysisプロジェクト。実認証とDB接続、管理者での実分析を確認済み。
 - 一般の招待ユーザーは /analyze が入口。管理者用のモック画面・JSON取込・生データAPIは利用させない。
+- 管理者もログイン後は/analyzeへ移動する。録画用の/analyze/demoと従来モックの/admin/mockは管理者専用。前者は分析APIを呼ばずブラウザ内の架空データで工程を再現し、後者は以前の開発用機能として明確に分離する。
 - 先方にAPIキー・ファイル・ターミナル・Dockerの準備を求めない。VPSの追加契約は不要。
 
 ## 送信保留

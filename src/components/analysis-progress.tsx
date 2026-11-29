@@ -1,0 +1,19 @@
+import {Check,Loader2,AlertCircle} from 'lucide-react';
+export const analysisStages=[
+ {status:'queued',label:'準備中',short:'受付',description:'分析を受け付けました。取得の準備をしています。'},
+ {status:'acquiring',label:'投稿・コメントを取得中',short:'コメント取得',description:'投稿と、取得できるコメントを確認しています。'},
+ {status:'profiles',label:'公開プロフィールを確認中',short:'公開情報の確認',description:'コメントした人の公開プロフィールを確認しています。'},
+ {status:'analyzing',label:'属性・関心を分析中',short:'分析',description:'公開記述をもとに、根拠がある属性や関心を整理しています。'},
+ {status:'completed',label:'分析完了',short:'結果',description:'結果を確認できます。不明や非公開の人も対象人数に含まれます。'},
+] as const;
+export function statusLabel(status:string){return analysisStages.find(s=>s.status===status)?.label??({manual_check_required:'管理者の確認が必要',budget_stopped:'費用の確認が必要'}[status]??'状態を確認中');}
+export default function AnalysisProgress({status,error,demo}:{status:string;error:string|null;demo:boolean}){
+ const index=analysisStages.findIndex(stage=>stage.status===status);
+ const stopped=['manual_check_required','budget_stopped'].includes(status);
+ return <div className={`analysis-progress ${stopped?'is-stopped':''}`}>
+  <div className="analysis-progress-heading">{stopped?<AlertCircle size={22}/>:status==='completed'?<Check size={22}/>:<Loader2 className="spin" size={22}/>}<strong role="status" aria-live="polite">{statusLabel(status)}</strong></div>
+  {index>=0&&<ol aria-label="分析の工程">{analysisStages.map((stage,i)=><li key={stage.status} className={i<index||status==='completed'?'is-done':i===index?'is-current':''} aria-current={i===index?'step':undefined}><span>{i<index||status==='completed'?<Check size={14}/>:i+1}</span>{stage.short}</li>)}</ol>}
+  {error?<p role="alert">{error}</p>:<p>{stopped?'処理は停止しています。同じ分析を登録し直さず、分析日時とこの画面を管理者へお伝えください。':analysisStages[index]?.description??'最新の状態を履歴から確認してください。'}</p>}
+  {!stopped&&index>=0&&status!=='completed'&&<p className="form-hint">{demo?'工程と待ち時間は録画用の再現です。外部への取得・分析は行いません。':'この画面を閉じても処理は続きます。後で「分析の履歴と結果」から確認できます。'}</p>}
+ </div>;
+}
