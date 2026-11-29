@@ -1,7 +1,7 @@
 import { afterAll,afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { query,db } from '../src/server/db';
-import { liveLimits,reserveLive,settleLive,ownedLive } from '../src/server/live/budget';
+import { liveLimits,reserveLive,settleLive,ownedLive,canReserveLive } from '../src/server/live/budget';
 import { paidOnce } from '../src/server/live/pipeline';
 function config(){
   for(const [k,v] of Object.entries({LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'300',DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',APIFY_TOKEN:'test',OPENAI_API_KEY:'test',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
@@ -28,6 +28,14 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   });
   const request=(tag:string)=>({url:`https://www.instagram.com/p/TEST_${tag}/`,requestKey:randomUUID(),confirmed:true as const});
+  it('reports insufficient capacity before starting, without reserving or changing balances',async()=>{
+    expect(await canReserveLive()).toBe(true);
+    await query('UPDATE live_budget_months SET spent_yen=20 WHERE period=$1',[period]);
+    expect(await canReserveLive()).toBe(false);
+    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0]).toEqual({spent_yen:20,reserved_yen:0});
+    await query('UPDATE live_budget_months SET spent_yen=0,reserved_yen=300 WHERE period=$1',[period]);
+    expect(await canReserveLive()).toBe(false);
+  });
   it('atomically admits only one competing reservation, never double-charges duplicate requests, and enforces ownership',async()=>{
     const a=request('A'),b=request('B');
     const results=await Promise.allSettled([reserveLive(owner,a),reserveLive(owner,b)]);

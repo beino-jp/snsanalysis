@@ -4,6 +4,13 @@ import { z } from 'zod';
 import { validateUrl } from '../jobs';
 export const LIVE_CEILING_YEN = 300;
 export const liveRequest = z.object({url:z.string().max(500),requestKey:z.string().uuid(),confirmed:z.literal(true)});
+const budgetPeriod=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
+export async function canReserveLive(){
+  const {monthly}=liveLimits();
+  const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[budgetPeriod()]))[0];
+  // Advisory only; admission still checks under a lock immediately before starting.
+  return Number(ledger?.spent_yen??0)+Number(ledger?.reserved_yen??0)+LIVE_CEILING_YEN<=monthly;
+}
 export function liveLimits() {
   const monthly = Number(process.env.LIVE_MONTHLY_API_BUDGET_YEN);
   if (process.env.DEMO_AUTH !== 'false' || (process.env.SESSION_SECRET?.length??0)<32 || process.env.LIVE_ANALYSIS_ENABLED !== 'true' || !Number.isInteger(monthly) || monthly < 300 || monthly > 6000) throw Error('LIVE_DISABLED');
@@ -19,7 +26,7 @@ export function liveUrl(value:string){
 export async function reserveLive(owner:string,input:z.infer<typeof liveRequest>) {
   const {monthly}=liveLimits(),url=liveUrl(input.url);
   const email=owner.toLowerCase();
-  const period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
+  const period=budgetPeriod();
   let result={id:'',created:false};
   await transaction(async q=>{
     await q('INSERT INTO live_budget_months(period) VALUES($1) ON CONFLICT DO NOTHING',[period]);
