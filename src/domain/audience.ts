@@ -10,6 +10,14 @@ export const audiencePerson=z.object({
 });
 export const audienceSchema=z.object({version:z.literal(1),analyzedAt:z.string().datetime(),source:z.literal('public-profile-text'),people:z.array(audiencePerson).max(20)});
 export type AudiencePerson=z.infer<typeof audiencePerson>;
+// Model instructions alone are not validation. Exclude sensitive classifications
+// even when the model supplies matching public quotes and high confidence.
+const sensitiveInterest=/(?:政治|政党|選挙|宗教|信仰|人種|民族|性的指向|性自認|病歴|持病|疾患|診断|医療|健康)|\b(?:politic\w*|religio\w*|faith|racial\w*|ethnic\w*|sexual\w*|lgbtq?\w*|gay|lesbian|bisexual|transgender|health\w*|medical\w*|diagnos\w*|disease\w*|disorder\w*)\b/iu;
+export function restrictAudienceInterests(person:AudiencePerson):AudiencePerson{
+ const interests=person.interests.filter(f=>f.value.normalize('NFKC').trim().toLowerCase()!=='race'&&!sensitiveInterest.test([f.value,f.reason,...f.evidence].join('\n').normalize('NFKC')));
+ const description=person.status==='private'?'非公開アカウントのため判定対象外':person.status==='insufficient'?'判定材料がありません':interests.length?interests.map(f=>f.value).join('・')+'に関する公開記述あり':'関心分野を判断できる根拠が不足しています';
+ return {...person,interests,description};
+}
 export function groundPerson(raw:unknown,username:string,texts:string[],privateAccount:boolean):AudiencePerson {
  const unknown={value:'不明',confidence:0,reason:'公開情報に明示的な根拠がありません',evidence:[]};
  if(privateAccount || !texts.some(t=>t.trim())) return audiencePerson.parse({username,status:privateAccount?'private':'insufficient',gender:unknown,age:unknown,interests:[],description:privateAccount?'非公開アカウントのため判定対象外':'判定材料がありません'});
@@ -19,10 +27,9 @@ export function groundPerson(raw:unknown,username:string,texts:string[],privateA
  p.gender=valid(p.gender)?p.gender:unknown as AudiencePerson['gender'];
  p.age=valid(p.age)?p.age:unknown as AudiencePerson['age'];
  p.interests=p.interests.filter(valid);
- // Keep the description grounded in the validated findings, never arbitrary model prose.
- p.description=p.interests.length?p.interests.map(f=>f.value).join('・')+'に関する公開記述あり':'関心分野を判断できる根拠が不足しています';
  p.status='analyzed';
- return p;
+ // Keep the description grounded in permitted findings, never arbitrary model prose.
+ return restrictAudienceInterests(p);
 }
 export function audienceCounts(people:AudiencePerson[],field:'gender'|'age') {
  return Object.fromEntries([...new Set(people.map(p=>p[field].value))].map(v=>[v,people.filter(p=>p[field].value===v).length]));

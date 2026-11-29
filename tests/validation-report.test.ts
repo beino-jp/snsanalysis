@@ -44,3 +44,10 @@ it('imports only aggregate input coverage, never the full profile checkpoint',()
  expect(JSON.stringify(report)).not.toContain('PRIVATE_UNNEEDED_BIO');
  expect(report.attributionStatus).toBe('analyzed');
 });
+it('removes excluded interests before storing imported reports and calculating coverage',()=>{
+ const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
+ const f={...fixture(),comments:Array.from({length:15},()=>({username:'sample',text:'comment'})),audience:{version:1,source:'public-profile-text',analyzedAt:'2026-11-27T00:00:00Z',people:[{username:'sample',status:'analyzed',gender:unknown,age:unknown,description:'politics',interests:[{value:'politics',confidence:1,reason:'公開記述',evidence:['politics']}]}]},profileInputs:[{username:'sample',biography:'profile',latestPosts:[]}]};
+ const report=parseValidationReport(f,url);
+ expect(report.audience?.people[0].interests).toEqual([]);
+ expect(report.coverage?.interestKnown).toBe(0);expect(JSON.stringify(report)).not.toContain('politics');
+});

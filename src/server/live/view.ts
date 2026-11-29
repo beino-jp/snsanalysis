@@ -1,7 +1,8 @@
-import { audienceCounts, type AudiencePerson } from '../../domain/audience';
+import { audienceCounts, restrictAudienceInterests, type AudiencePerson } from '../../domain/audience';
 export function liveView(row:Record<string,any>){
   const r=row.report;
-  const people:AudiencePerson[]=r?.audience?.people??[];
+  // Apply the same rule to historical results, without re-acquiring or re-running AI.
+  const people:AudiencePerson[]=(r?.audience?.people??[]).map(restrictAudienceInterests);
   const interests=new Map<string,number>();
   for(const p of people)for(const value of new Set(p.interests.map(i=>i.value)))interests.set(value,(interests.get(value)??0)+1);
   // Client responses intentionally contain aggregates only, never profile/quote checkpoints.

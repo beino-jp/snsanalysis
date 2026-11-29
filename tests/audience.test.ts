@@ -14,3 +14,18 @@ it('never analyzes private or empty profiles and rejects a different identity',(
  expect(groundPerson({},'sample',[],false).status).toBe('insufficient');
  expect(()=>groundPerson(sample(),'another',['bio'],false)).toThrow();
 });
+it('excludes sensitive classifications despite exact evidence and retains supported hobbies',()=>{
+ const text='politics 宗教 health ethnicity sexuality 犬と暮らす';
+ const p=groundPerson({...sample(),interests:[...['politics','ＰＯＬＩＴＩＣＳ','宗教','health','ethnicity','sexuality'].map(value=>f(value,[text])),f('犬好き',['犬と暮らす'])]},'sample',[text],false);
+ expect(p.interests.map(i=>i.value)).toEqual(['犬好き']);
+ expect(p.description).toBe('犬好きに関する公開記述あり');
+});
+it('also rejects sensitive findings hidden behind a general label or in its justification',()=>{
+ const text='political views';
+ const p=groundPerson({...sample(),interests:[f('関心分野',[text]),{...f('活動',[text]),reason:'religious beliefs'}]},'sample',[text],false);
+ expect(p.interests).toEqual([]);expect(p.description).not.toContain('politic');
+});
+it('keeps a sports race distinct from an excluded race classification',()=>{
+ const p=groundPerson({...sample(),interests:[f('スキー',['ski race']),f('race',['explicit text'])]},'sample',['ski race; explicit text'],false);
+ expect(p.interests.map(i=>i.value)).toEqual(['スキー']);
+});
