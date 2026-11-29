@@ -11,11 +11,11 @@ function Distribution({title,counts,total}:{title:string;counts:Record<string,nu
   {!total&&<p className="form-hint">集計できる対象者はいません。</p>}
  </section>;
 }
-export default function LiveResults({report,actualYen,demo=false}:{report:Report;actualYen:number|null;demo?:boolean}){
+export default function LiveResults({report,actualYen}:{report:Report;actualYen:number|null}){
  const total=report.analyzedPeople;
  const known=(counts:Record<string,number>)=>Object.entries(counts).reduce((sum,[label,count])=>sum+(label==='不明'?0:count),0);
  return <section className="live-results" aria-label="分析結果">
-  <div className="live-result-heading"><h3>{demo?'分析結果（架空データ）':'分析結果'}</h3><span className="live-complete-badge">{demo?'デモ完了':'分析完了'}</span></div>
+  <div className="live-result-heading"><h3>分析結果</h3><span className="live-complete-badge">分析完了</span></div>
   <dl className="live-summary-grid">
    <div><dt>分析対象</dt><dd>{total}<span>人</span></dd></div>
    <div><dt>非公開アカウント</dt><dd>{report.privatePeople}<span>人</span></dd></div>

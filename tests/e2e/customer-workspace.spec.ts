@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {createHmac,createHash} from 'node:crypto';
 import pg from 'pg';
-import {recordingDemoResult} from '../../src/domain/recording-demo';
+import {customerViewFixture} from '../fixtures/customer-view';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Only the isolated local fixture Worker is supported.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const email='admin-fixture@example.test';
@@ -20,37 +20,54 @@ test.beforeEach(async({context,baseURL})=>{
  await context.addCookies([{name:'reach-session',value:body+'.'+sig,url:baseURL,httpOnly:true,sameSite:'Strict'}]);
 });
 test.afterEach(async()=>{const db=database();await db.connect();try{await db.query('DELETE FROM settings WHERE id=$1',[sessionKey]);}finally{await db.end();}});
-for(const width of [1440,375])test(`recording rehearsal at ${width}px never calls analysis APIs and supports every stage, pause and reset`,async({page})=>{
- await page.setViewportSize({width,height:1000});await page.clock.install();
- let analysisCalls=0;
- await page.route('**/api/live-analyses**',route=>{analysisCalls++;return route.abort();});
- await page.goto('/analyze/demo');
- await expect(page.getByText('録画用デモ · 架空データ')).toBeVisible();
- await expect(page.getByLabel('Instagramの公開投稿URL')).toHaveAttribute('readonly','');
- await page.getByRole('button',{name:'対象と費用を確認する'}).click();
- await expect(page.getByText('今回の費用上限：300円')).toBeVisible();
- await page.screenshot({path:`test-results/recording-${width}-quote.png`,fullPage:true});
- await page.getByRole('checkbox').check();await page.getByRole('button',{name:'この内容で分析を始める'}).click();
- await expect(page.getByRole('status')).toHaveText('準備中');
- await page.getByRole('button',{name:'一時停止',exact:true}).click();
- await page.clock.fastForward(20000);await expect(page.getByRole('status')).toHaveText('準備中');
- for(const label of ['投稿・コメントを取得中','公開プロフィールを確認中','属性・関心を分析中','分析完了']){
-  await page.getByRole('button',{name:'次の工程を表示'}).click();await expect(page.getByRole('status')).toHaveText(label);
-  if(label==='属性・関心を分析中'){await page.screenshot({path:`test-results/recording-${width}-progress.png`,fullPage:true});await page.screenshot({path:`test-results/recording-${width}-viewport.png`});}
- }
- await expect(page.getByRole('heading',{name:'分析結果（架空データ）'})).toBeVisible();
- await expect(page.getByRole('region',{name:'分析結果'}).getByText('旅行',{exact:true})).toBeVisible();
+for(const width of [1440,375])test(`customer navigation and stored history at ${width}px have no recording tools or generated results`,async({page})=>{
+ await page.setViewportSize({width,height:1000});let mutations=0;
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().method()!=='GET'){mutations++;return route.abort();}
+  return route.fulfill({json:[customerViewFixture('2026-11-27T10:00:00Z')]});
+ });
+ await page.goto('/analyze/demo');await expect(page).toHaveURL(/\/analyze$/);
+ const nav=page.getByRole('navigation',{name:'ワークスペース'});
+ await expect(nav.getByRole('link')).toHaveCount(2);
+ await expect(nav.getByRole('link',{name:'投稿を分析する'})).toHaveAttribute('aria-current','page');
+ await expect(page.getByLabel('Instagramの公開投稿URL')).toBeEditable();
+ await expect(page.getByLabel('Instagramの公開投稿URL')).toHaveValue('');
+ await expect(page.locator('body')).not.toContainText('録画用');
+ await expect(page.locator('body')).not.toContainText('架空データ');
+ await expect(page.locator('body')).not.toContainText('管理者メニュー');
+ await page.screenshot({path:`test-results/customer-${width}-input.png`,fullPage:true});
+ await nav.getByRole('link',{name:'分析履歴',exact:true}).click();
+ await expect(page).toHaveURL(/\/analyze\/history$/);
+ await expect(page.getByRole('heading',{name:'分析履歴',exact:true})).toBeVisible();
+ await expect(page.getByRole('navigation').getByRole('link',{name:'分析履歴',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(page.getByLabel('Instagramの公開投稿URL')).toHaveCount(0);
+ await expect(page.getByRole('status')).toHaveText('分析完了');
+ const result=page.getByRole('region',{name:'分析結果'});
+ await expect(result.getByText('旅行',{exact:true})).toBeVisible();
+ await expect(result.getByText('分析対象',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/再生|一時停止|工程を表示|停止表示/})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:`test-results/recording-${width}-results.png`,fullPage:true});
- await page.getByRole('button',{name:'デモを最初に戻す'}).click();await expect(page.getByRole('status')).toHaveCount(0);
- await page.getByRole('button',{name:'対象と費用を確認する'}).click();await page.getByRole('checkbox').check();await page.getByRole('button',{name:'この内容で分析を始める'}).click();
- await page.clock.fastForward(3500);await expect(page.getByRole('status')).toHaveText('投稿・コメントを取得中');
- await page.getByRole('button',{name:'停止表示を確認'}).click();
+ await page.screenshot({path:`test-results/customer-${width}-history.png`,fullPage:true});
+ await page.screenshot({path:`test-results/customer-${width}-viewport.png`});
+ await page.reload();await expect(page.getByRole('status')).toHaveText('分析完了');expect(mutations).toBe(0);
+ await page.getByRole('link',{name:'新しい投稿を分析',exact:true}).click();
+ await expect(page).toHaveURL(/\/analyze$/);expect(mutations).toBe(0);
+});
+test('progress follows server status and does not advance or generate a report on a timer',async({page})=>{
+ await page.clock.install();let status='queued',mutations=0;
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().method()!=='GET'){mutations++;return route.abort();}
+  const source=customerViewFixture('2026-11-27T10:00:00Z');
+  return route.fulfill({json:[{...source,status,report:status==='completed'?source.report:null,error:status==='manual_check_required'?'処理を停止しました。管理者へ確認してください。':null}]});
+ });
+ await page.goto('/analyze/history');await expect(page.getByRole('status')).toHaveText('準備中');
+ await page.clock.fastForward(20000);await expect(page.getByRole('status')).toHaveText('準備中');
+ for(const [value,label]of [['acquiring','投稿・コメントを取得中'],['profiles','公開プロフィールを確認中'],['analyzing','属性・関心を分析中'],['completed','分析完了']]){
+  status=value;await page.getByRole('button',{name:'状態を更新'}).click();await expect(page.getByRole('status')).toHaveText(label);
+ }
+ status='manual_check_required';await page.getByRole('button',{name:'状態を更新'}).click();
  await expect(page.getByRole('status')).toHaveText('管理者の確認が必要');
- await expect(page.getByRole('button',{name:'次の工程を表示'})).toHaveCount(0);
- await page.clock.fastForward(30000);await expect(page.getByRole('status')).toHaveText('管理者の確認が必要');
- expect(analysisCalls).toBe(0);
- await page.reload();await expect(page.getByRole('status')).toHaveCount(0);expect(analysisCalls).toBe(0);
+ await expect(page.getByRole('region',{name:'分析結果'})).toHaveCount(0);expect(mutations).toBe(0);
 });
 test('history loading and failures are distinct from empty results, with safe refresh recovery',async({page})=>{
  let mode:'loading'|'error'|'empty'|'result'='loading';let release:()=>void=()=>{};
@@ -58,7 +75,7 @@ test('history loading and failures are distinct from empty results, with safe re
  await page.route('**/api/live-analyses',async route=>{
   if(mode==='loading')await gate;
   if(mode==='error')return route.fulfill({status:503,json:{error:'fixture unavailable'}});
-  return route.fulfill({json:mode==='result'?[recordingDemoResult('2026-11-27T10:00:00Z')]:[]});
+  return route.fulfill({json:mode==='result'?[customerViewFixture('2026-11-27T10:00:00Z')]:[]});
  });
  await page.goto('/');await expect(page).toHaveURL(/\/analyze$/);
  await expect(page.getByText('分析の履歴を読み込み中…')).toBeVisible();
