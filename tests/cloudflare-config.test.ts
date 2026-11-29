@@ -9,7 +9,7 @@ it('isolates the new worker and rejects unrelated routes, public previews and em
 });
 it('keeps prepared provider keys from enabling live runs and rejects unreviewed budgets or prices',()=>{
  const config=JSON.parse(readFileSync('wrangler.json','utf8'));
- expect(config.vars.LIVE_MONTHLY_API_BUDGET_YEN).toBe('300');
+ expect(config.vars.LIVE_MONTHLY_API_BUDGET_YEN).toBe('600');
  expect(config.vars).not.toHaveProperty('LIVE_ANALYSIS_ENABLED');
  try{
   for(const [key,value]of Object.entries(config.vars))vi.stubEnv(key,value as string);
@@ -18,7 +18,7 @@ it('keeps prepared provider keys from enabling live runs and rejects unreviewed 
   vi.stubEnv('LIVE_ANALYSIS_ENABLED',undefined);
   expect(()=>liveLimits()).toThrow('LIVE_DISABLED');
  }finally{vi.unstubAllEnvs();}
- for(const patch of [{LIVE_MONTHLY_API_BUDGET_YEN:'6000'},{OPENAI_MODEL:'unreviewed-model'},{OPENAI_INPUT_USD_PER_MILLION:'0'},{OPENAI_OUTPUT_USD_PER_MILLION:'0'},{LIVE_ANALYSIS_ENABLED:'true'},{OPENAI_API_KEY:'do-not-embed'}])expect(()=>checkCloudflareConfig({...config,vars:{...config.vars,...patch}})).toThrow();
+ for(const patch of [{LIVE_MONTHLY_API_BUDGET_YEN:'300'},{LIVE_MONTHLY_API_BUDGET_YEN:'6000'},{OPENAI_MODEL:'unreviewed-model'},{OPENAI_INPUT_USD_PER_MILLION:'0'},{OPENAI_OUTPUT_USD_PER_MILLION:'0'},{LIVE_ANALYSIS_ENABLED:'true'},{OPENAI_API_KEY:'do-not-embed'}])expect(()=>checkCloudflareConfig({...config,vars:{...config.vars,...patch}})).toThrow();
 });
 it('allows only the exact test custom domain or the initial private deployment',()=>{
  const config=JSON.parse(readFileSync('wrangler.json','utf8'));
