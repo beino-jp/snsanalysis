@@ -1,0 +1,63 @@
+import {test,expect} from '@playwright/test';
+import {createHash,createHmac,randomUUID} from 'node:crypto';
+import pg from 'pg';
+test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
+test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
+const owner='client-fixture@example.test',peer='peer-fixture@example.test';
+const ids=[randomUUID(),randomUUID()],period=`client-fixture-${randomUUID()}`;
+const connectionString=process.env.E2E_DATABASE_URL??'postgresql://reach:reach_local_only@127.0.0.1:5432/reach';
+function database(){
+ if(!['127.0.0.1','localhost'].includes(new URL(connectionString).hostname))throw Error('Local fixture database required');
+ return new pg.Client({connectionString});
+}
+const sessionKey=(email:string)=>'auth-session:'+createHash('sha256').update(email).digest('hex');
+function cookie(email:string,exp=Date.now()+600000){
+ const body=Buffer.from(JSON.stringify({email,version:'fixture-only',exp})).toString('base64url');
+ return body+'.'+createHmac('sha256','local-smoke-only-32-character-signature-key').update(body).digest('hex');
+}
+test.beforeAll(async({baseURL})=>{
+ if(!baseURL||!['127.0.0.1','localhost'].includes(new URL(baseURL).hostname))throw Error('Local fixture server required');
+ const db=database();await db.connect();
+ const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
+ const report={displayedLikes:100,displayedComments:50,commentRecords:1,uniqueCommenters:1,audience:{people:[{username:'fixture_private_identifier',status:'analyzed',description:'PRIVATE_FIXTURE_TEXT',gender:unknown,age:unknown,interests:[{value:'cooking',confidence:0.8,reason:'PRIVATE_FIXTURE_REASON',evidence:['PRIVATE_FIXTURE_QUOTE']}]}]}};
+ try{
+  await db.query('INSERT INTO live_budget_months(period) VALUES($1)',[period]);
+  for(const [i,email]of [owner,peer].entries()){
+   await db.query('INSERT INTO settings(id,payload) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',[sessionKey(email),JSON.stringify({version:'fixture-only'})]);
+   await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,actual_yen,cost_usd,report) VALUES($1,$2,$3,$4,$5,300,'completed',11,0.0352,$6)",[ids[i],email,randomUUID(),`https://www.instagram.com/p/CLIENT_FIXTURE_${i}/`,period,JSON.stringify(report)]);
+  }
+ }finally{await db.end();}
+});
+test.afterAll(async()=>{
+ const db=database();await db.connect();
+ try{
+  await db.query('DELETE FROM live_analyses WHERE id=ANY($1::text[])',[ids]);
+  await db.query('DELETE FROM live_budget_months WHERE period=$1',[period]);
+  await db.query('DELETE FROM settings WHERE id=ANY($1::text[])',[[sessionKey(owner),sessionKey(peer)]]);
+ }finally{await db.end();}
+});
+test('client sees only owned aggregates and cannot open admin data or recovery',async({page,context,baseURL})=>{
+ await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ await page.goto('/');await expect(page).toHaveURL(/\/analyze$/);
+ await expect(page.getByText('ダッシュボードに戻る')).toHaveCount(0);
+ await expect(page.getByRole('region',{name:'分析結果'}).getByText('料理',{exact:true})).toBeVisible();
+ const response=await context.request.get('/api/live-analyses');expect(response.ok()).toBe(true);
+ const rows=await response.json();expect(rows).toHaveLength(1);expect(rows[0].id).toBe(ids[0]);
+ expect(JSON.stringify(rows)).not.toMatch(/PRIVATE_FIXTURE|fixture_private_identifier|CLIENT_FIXTURE_1/);
+ const spoofed=await context.request.get(`/api/live-analyses?owner_email=${peer}&id=${ids[1]}`);
+ expect((await spoofed.json()).map((row:{id:string})=>row.id)).toEqual([ids[0]]);
+ for(const path of ['/api/validation-reports','/api/jobs','/api/campaigns'])expect((await context.request.get(path)).ok()).toBe(false);
+ const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/recover`,{headers:{origin:'https://test.example.test'}});
+ expect(recovery.ok()).toBe(false);
+ await page.goto('/admin/live-status');await expect(page).toHaveURL(/\/login$/);
+});
+test('expired sessions and foreign origins are rejected before creating an analysis',async({context,baseURL})=>{
+ await context.addCookies([{name:'reach-session',value:cookie(owner,Date.now()-1000),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ expect((await context.request.get('/api/live-analyses')).status()).toBe(401);
+ await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ const requestKey=randomUUID();
+ const denied=await context.request.post('/api/live-analyses',{headers:{origin:'https://foreign.example.test'},data:{url:'https://www.instagram.com/p/CLIENT_FIXTURE_NEW/',requestKey,confirmed:true}});
+ expect(denied.ok()).toBe(false);
+ const db=database();await db.connect();
+ try{expect((await db.query('SELECT id FROM live_analyses WHERE request_key=$1',[requestKey])).rows).toEqual([]);}finally{await db.end();}
+});

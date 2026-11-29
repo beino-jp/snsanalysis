@@ -3,6 +3,7 @@ import {liveView} from '../src/server/live/view';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import LiveAnalysis from '../src/components/live-analysis';
+import {interestLabel} from '../src/domain/interest-label';
 it('never sends individual identifiers, profile text or evidence in client results',()=>{
   const finding={value:'不明',confidence:0,reason:'private detail',evidence:['private quote']};
   const output=liveView({id:'test',checkpoint:{secret:'checkpoint-secret'},report:{audience:{people:[{username:'real-person',status:'analyzed',gender:finding,age:finding,interests:[{...finding,value:'旅行'}]}]}}});
@@ -24,4 +25,17 @@ it('filters historical sensitive tags and recomputes people counts without chang
  expect(view.report?.interests).toEqual([{label:'旅行',count:1}]);expect(view.actualYen).toBe(20);
  expect(JSON.stringify(view)).not.toMatch(/politics|政治|fixture_person/);
  expect(JSON.stringify(row)).toBe(before);
+});
+it('groups display aliases per person and keeps unfamiliar categories without inventing translations',()=>{
+ expect(interestLabel('__proto__')).toBe('__proto__');expect(interestLabel('constructor')).toBe('constructor');
+ const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
+ const interest=(value:string)=>({value,confidence:0.8,reason:'記述',evidence:[value]});
+ const person={username:'fixture',status:'analyzed',gender:unknown,age:unknown,description:'',interests:[interest(' DOG LOVERS '),interest('犬好き'),interest('cooking'),interest('custom hobby')]};
+ const result=liveView({report:{audience:{people:[person,{...person,username:'fixture2',interests:[interest('dog lover'),interest('traveling in Kyoto')]}]}}});
+ expect(result.report?.interestPeople).toBe(2);
+ expect(result.report?.interests).toContainEqual({label:'犬好き',count:2});
+ expect(result.report?.interests).toContainEqual({label:'料理',count:1});
+ expect(result.report?.interests).toContainEqual({label:'京都旅行',count:1});
+ expect(result.report?.interests).toContainEqual({label:'custom hobby',count:1});
+ expect(result.report?.interests[0]).toEqual({label:'犬好き',count:2});
 });
