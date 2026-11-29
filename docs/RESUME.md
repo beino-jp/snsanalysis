@@ -7,6 +7,7 @@
 - 最初のテスターは指定済み。ただし「招待はまだ送らない」と明示。宛先はignored .client-test.local.jsonにのみ保存し、送信/ユーザー作成/許可リスト変更はしない。再開指示があるまで保留する。
 - ユーザーが利用枠の調整を指示。月間API枠600円・1回予約300円へ調整・配置済み。使用済み20円を残して次回300円を予約できることをローカルDBで検証済み。招待保留と追加の有料分析を実行しない方針は維持する。
 - 主にPCで利用する想定とユーザーが指定。PCの操作を基本に進める。
+- ログインの連続試行を共有DBで制限し、PC画面に再試行までの待ち時間を表示する修正をPR#12で統合・配置済み。公開APIへの空入力1回で401/no-store/Cookieなしを確認。実際の先方ログインは引き続き招待後に確認する。
 - 最新の受け入れ条件はdocs/CLIENT-TEST.md、準備手順はdocs/TEST-ENVIRONMENT.md、先方向け説明はdocs/CLIENT-HANDOFF.md。以下は過去の経緯であり、古いVPS/ZIP手順や「実環境未配備」の記録を現在の状態と混同しない。
 
 ---
@@ -450,3 +451,7 @@ wrangler.jsonと配置ガードを600円へそろえ、確認済み以外の月�
 PCログイン画面に再試行までの残り時間を表示。タブ休止後も経過時刻から再計算し、待ち時間終了だけでは認証を自動再送しない。期限切れカウンタは既存Cronの期限処理で削除し、セッションやパスワードリンク消費記録は維持する。初期SQLの再実行や新しいテーブルは不要。
 
 ローカルPostgreSQLを含む全149テスト、型チェック、Cloudflareビルド、明示configのWrangler dry-run成功。ローカルworkerdへの空入力31回で最初の30回が401、31回目が429になり、X-Forwarded-Forを替えても同じカウンタで拒否されることを確認。空入力なのでSupabase認証は呼ばない。PCブラウザでは429後の待ち時間/時間経過後の再試行可能状態/自動送信なしを確認。WranglerのローカルHTTPプロキシはOriginのスキームを下げるため、偽設定だけに適用できるtests/fixtures/cloudflare-local-entry.mjsでTLS終端を再現した。本番のOriginチェックは緩めていない。
+
+PR#12 https://github.com/beino-jp/snsanalysis/pull/12 を作成・添付。head33c6de3b88b005596271c5cf370745b67bc27673のCI verify2件がSUCCESSとなり、SHA指定でsquash mergeした。main6ed194962aab022d950aeba4fe69e303a01218eeと対象headのツリー一致を確認。最終の待ち時間処理変更後もCloudflareビルド、型チェック、Wrangler dry-run、PCの再試行表示テストが成功。既存クライアントの権限/セッション失効テスト2件も成功。続きはorigin/mainからcodex/verify-shared-login。ローカルWorkerとPostgreSQLは停止済み。招待・実ユーザー作成・許可リスト変更・追加の有料分析は行っていない。
+
+公開/loginのNextビルドIDが旧ビルドから更新されたことを観測し、配置を確認。新しい/api/loginへ正しいOrigin付きで空JSONを一度だけPOSTし、HTTP401・Cache-Control:no-store・Cookie発行なしを確認した。共有DBの制限処理が実環境で成功し、その後の入力検証で拒否された結果。空入力なのでSupabase認証や分析APIには進まず、一件の期限付きHMAC接続元カウンタだけを記録する。実パスワードや先方セッションでの検証ではない。最初のPython標準HTTPクライアントのGETは403だったが、curlで公開ページのGET200を確認してから配置監視を続行した。招待の保留は維持する。
