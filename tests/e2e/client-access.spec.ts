@@ -144,7 +144,8 @@ test('verified results remain visible to the owner while an unknown earlier fee 
   await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
   const before=(await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows;
   await page.goto('/analyze/history');await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('分析完了');await expect(page.getByRole('heading',{name:'性別・年代',exact:true})).toBeVisible();await expect(page.getByText(/AIの有効な応答を確認できなかった1人/)).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('分析完了');await expect(page.getByRole('heading',{name:'性別・年代',exact:true})).toBeVisible();
+  await expect(page.getByText(/AIの有効な応答を確認できなかった1人/)).not.toBeVisible();await page.getByText('調査範囲・情報の充足度を確認する',{exact:true}).click();await expect(page.getByText(/AIの有効な応答を確認できなかった1人/)).toBeVisible();
   const response=await context.request.get('/api/live-analyses');const row=(await response.json()).find((row:any)=>row.id===id);expect(row.status).toBe('completed');expect(row.actualYen).toBeNull();expect(JSON.stringify(row)).not.toMatch(/PRIVATE_PENDING_PERSON|unconfirmedCostCeiling|knownCostUsd/);
   await page.reload();await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
   expect((await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
