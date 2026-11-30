@@ -15,7 +15,7 @@ it('keeps 1009 people in small durable profile batches and independent paid AI i
 it('stops before another profile start or any AI after a batch fails',async()=>{
  const run=vi.fn(async(stage:any)=>{if(stage==='profile-batch-1')throw Error('fixture-failure');});
  const step={async do<T>(_name:string,_options:any,fn:()=>Promise<T>){return fn();}};
- await expect(orchestrateLive(step,true,run,async()=>1009)).rejects.toThrow('fixture-failure');
+ await expect(orchestrateLive(step,true,run,async()=>1009)).rejects.toThrow('WORKFLOW_STEP_FAILED');
  expect(run.mock.calls.map(([stage])=>stage)).toEqual(['acquire','profile-setup','profile-batch-0','profile-batch-1']);
 });
 it('retains the paid-unit order for older contracts while grouping two people per durable step',async()=>{

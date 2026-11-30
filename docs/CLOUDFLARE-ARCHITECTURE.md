@@ -81,3 +81,11 @@ pg-cloudflareは接続終了後のソケットerrorを通知することがあ�
 
 ユーザーがCloudflareで専用 `beino-insight-test-db` を作成し、キャッシュ無効を画面で確認。表示された構成IDをwrangler.jsonのHYPERDRIVEへ反映した。DBパスワード/接続文字列はコードに含めない。実SQL接続は配備/秘密設定後の確認が必要。
 初期SQLは `npx tsx scripts/export-supabase-setup.ts` で `attachments/supabase-setup.sql` に生成可能。専用Supabase SQL Editorでの手動設定用。ローカルで2回適用し、既存データを削除せず21テーブルのRLSを保つことを確認。Supabaseへの適用自体はまだ。
+
+### 2026-11-30 大人数分析のCPU上限と保存負荷
+
+実Workflowの赤いステップで `Worker exceeded CPU time limit.` を確認した。分析は523人まで完了しており、AI応答が不完全だった前回の停止とは異なる。Cloudflare公式の既定CPU上限30秒に依存していたため、`wrangler.json` の `limits.cpu_ms` を300000に固定し、ビルド前の設定検査で省略/縮小を拒否する。これは実際に使ったCPU時間への課金で、5分間の待機を強制する設定ではない。契約の追加/変更は行わない。根拠： https://developers.cloudflare.com/workflows/reference/limits/#increasing-workflow-cpu-limits
+
+CPUの枠だけを広げず、AI中はaudience/campaign/AI費用・利用量/応答状態だけをjsonbへ部分更新する。取得済みプロフィール/いいね/コメント/Run journalを毎回再エンコード/送信しない。AI出力schemaも固定部分だけ共有し、個人の本文をキャッシュしない。1,009人の取得記録/本文1,500文字/判定済み523人の架空データを使い、1,020回分の更新について従来の全体保存と変更部分だけの保存を比較したローカルCPU測定は約25.8秒→5.5秒、エンコード文字数は約56.6億→7.2億。実Cloudflareでの全完走を測った値ではない。
+
+CPU等のプラットフォーム側エラーはcallbackの外からstep.doを拒否できるため、外側でも固定の原因とステップ名を保存する。課金の自動retryは引き続き0。今回の復旧は旧Workflowの終了、全523人の判定とintent完了、未確定応答/未完了の数値intentなし、全取得run費用/削除、同じ月と3,000円予約を照合する。新しいWorkflowには残りの範囲だけを渡し、523人以前のステップや取得工程を呼ばない。範囲は最初の小さい永続stepにキャッシュし、完了後のreplayでも空のcheckpointを再読して変わらないようにする。

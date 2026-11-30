@@ -1,8 +1,9 @@
+import {WorkflowStepFailure,workflowReason} from './workflow-failure';
 import {providerFailure,safeProviderFailure} from './provider-failure';
 import {profileStage} from './profile-plan';
 import {probeFailureCodes,probeFailureReason} from '../../../scripts/lib/probe-failure.mjs';
 import {query} from '../db';
-const known=new Set<string>([...probeFailureCodes,'DATABASE_TEXT_INVALID','PROFILE_READBACK_UNAVAILABLE','CONTINUATION_UNAVAILABLE','ANALYSIS_ESTIMATE_LIMIT','PROFILE_PROTOCOL_INVALID','PROFILE_PHASE_INCOMPLETE','PROFILE_BATCH_BUDGET_LIMIT','AI_INPUT_LIMIT','AI_PROTOCOL_INVALID','AI_TOKEN_LIMIT_EXCEEDED','AI_REQUEST_TIMEOUT','AI_CONNECTION_FAILED','LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
+const known=new Set<string>([...probeFailureCodes,'DATABASE_TEXT_INVALID','PROFILE_READBACK_UNAVAILABLE','CONTINUATION_UNAVAILABLE','ANALYSIS_ESTIMATE_LIMIT','PROFILE_PROTOCOL_INVALID','PROFILE_PHASE_INCOMPLETE','PROFILE_BATCH_BUDGET_LIMIT','AI_INPUT_LIMIT','AI_PROTOCOL_INVALID','AI_TOKEN_LIMIT_EXCEEDED','AI_REQUEST_TIMEOUT','AI_CONNECTION_FAILED','WORKFLOW_CPU_LIMIT','WORKFLOW_STEP_FAILED','WORKFLOW_SUBREQUEST_LIMIT','WORKFLOW_STEP_TIMEOUT','WORKFLOW_RANGE_INVALID','LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
 export function liveFailureReason(error:unknown){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  const e=error as {code?:unknown;message?:unknown;name?:unknown;statusCode?:unknown;status?:unknown};
@@ -26,8 +27,15 @@ export function reportLiveFailure(id:string,stage:string,error:unknown){
 
 export function failureSnapshot(stage:unknown,reason:unknown,provider?:unknown){
  const detail=safeProviderFailure(provider);
- return {stage:typeof stage==='string'&&(profileStage(stage)||/^(?:acquire|profiles|finish|dispatch|recovery)$/.test(stage)||(/^\d{1,4}$/.test(stage)&&Number(stage)<1020))?stage:'unknown',reason:typeof reason==='string'&&(known.has(reason)||/^(?:PROVIDER_HTTP_[3-5]\d{2}|HTTPS_TRANSPORT_UNSUPPORTED|RUNTIME_TYPE_ERROR)$/.test(reason))?reason:'UNCLASSIFIED',...detail?{provider:detail}:{}};
+ return {stage:typeof stage==='string'&&(profileStage(stage)||/^(?:acquire|profiles|finish|dispatch|recovery|workflow)$/.test(stage)||(/^\d{1,4}$/.test(stage)&&Number(stage)<1020))?stage:'unknown',reason:typeof reason==='string'&&(known.has(reason)||/^(?:PROVIDER_HTTP_[3-5]\d{2}|HTTPS_TRANSPORT_UNSUPPORTED|RUNTIME_TYPE_ERROR)$/.test(reason))?reason:'UNCLASSIFIED',...detail?{provider:detail}:{}};
 }
 export async function recordLiveFailure(id:string,stage:string,error:unknown){
  await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{failure}',$2::jsonb) WHERE id=$1",[id,JSON.stringify({...failureSnapshot(stage,liveFailureReason(error),providerFailure(error)),recordedAt:new Date().toISOString()})]);
+}
+
+export async function recordWorkflowFailure(id:string,error:unknown){
+ const reason=error instanceof WorkflowStepFailure?error.reason:workflowReason(error),step=error instanceof WorkflowStepFailure&&/^live-(?:audience|remaining)-\d{1,4}$/.test(error.step)?error.step:'workflow';
+ const diagnostic={stage:'workflow',reason,step,recordedAt:new Date().toISOString()};
+ console.error(JSON.stringify({event:'LIVE_WORKFLOW_FAILED',reason,step}));
+ await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{workflowFailure}',$2::jsonb) WHERE id=$1",[id,JSON.stringify(diagnostic)]);
 }

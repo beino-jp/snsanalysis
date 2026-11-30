@@ -27,3 +27,7 @@ it('allows only the exact test custom domain or the initial private deployment',
  expect(()=>checkCloudflareConfig({...config,routes:[]})).not.toThrow();
  for(const routes of [undefined,[null],['test.beino-insight.com'],[{...route,pattern:'beino-insight.com'}],[{...route,pattern:'*.beino-insight.com'}],[{...route,pattern:'test.beino-insight.com/*'}],[{...route,custom_domain:false}],[{...route,zone_name:'sagyoai.com'}],[route,route]])expect(()=>checkCloudflareConfig({...config,routes})).toThrow();
 });
+it('pins the CPU ceiling required by the observed large-analysis failure and rejects omission or unrelated limit changes',()=>{
+ const config=JSON.parse(readFileSync('wrangler.json','utf8'));expect(config.limits).toEqual({cpu_ms:300000});
+ for(const limits of [undefined,{cpu_ms:30000},{cpu_ms:300000,subrequests:10000000}])expect(()=>checkCloudflareConfig({...config,limits})).toThrow();
+});

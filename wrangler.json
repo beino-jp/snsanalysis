@@ -68,5 +68,8 @@
       "binding": "HYPERDRIVE",
       "id": "01a91508d92d4491aa2a72c17d6c96ca"
     }
-  ]
+  ],
+  "limits": {
+    "cpu_ms": 300000
+  }
 }

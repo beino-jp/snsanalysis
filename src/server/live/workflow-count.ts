@@ -6,3 +6,9 @@ export function liveAudienceCount(row:{status:string;checkpoint?:{scopeMode?:unk
  if(!Array.isArray(names)||names.length>limit)throw Error('ANALYSIS_AUDIENCE_INVALID');
  return names.length;
 }
+
+export function remainingRange(row:any,index:number){
+ const count=liveAudienceCount(row),cp=row.checkpoint,continuation=cp?.analysisContinuation;
+ if(!Number.isInteger(index)||index<0||index>=count||continuation?.index!==index||!['requested','confirmed','unknown'].includes(continuation.dispatch)||cp.profileJournal?.status!=='completed'||cp.audience?.people?.length!==index||cp.pendingResponse)throw Error('WORKFLOW_RANGE_INVALID');
+ return {startIndex:index,people:count};
+}

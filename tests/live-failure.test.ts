@@ -40,3 +40,9 @@ it('distinguishes a real SDK timeout or connection failure from an incomplete mo
  expect(liveFailureReason(new OpenAI.APIConnectionTimeoutError())).toBe('AI_REQUEST_TIMEOUT');
  expect(liveFailureReason(new OpenAI.APIConnectionError({message:'PRIVATE_NETWORK_RESPONSE'}))).toBe('AI_CONNECTION_FAILED');
 });
+it('retains a CPU failure thrown by the Workflow engine even when no paid stage recorded an error',async()=>{
+ const {recordWorkflowFailure}=await import('../src/server/live/failure');const {WorkflowStepFailure}=await import('../src/server/live/workflow-failure');vi.spyOn(console,'error').mockImplementation(()=>{});
+ await recordWorkflowFailure('fixture-id',new WorkflowStepFailure('live-audience-522',Error('Worker exceeded CPU time limit.')));
+ const saved=JSON.parse(f.query.mock.calls.at(-1)?.[1][1]);expect(saved).toMatchObject({stage:'workflow',reason:'WORKFLOW_CPU_LIMIT',step:'live-audience-522',recordedAt:expect.any(String)});
+ expect(failureSnapshot(saved.stage,saved.reason)).toEqual({stage:'workflow',reason:'WORKFLOW_CPU_LIMIT'});
+});
