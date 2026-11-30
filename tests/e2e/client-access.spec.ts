@@ -5,7 +5,7 @@ import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const owner='client-fixture@example.test',peer='peer-fixture@example.test';
-const ids=[randomUUID(),randomUUID()],period=`client-fixture-${randomUUID()}`;
+const ids=[randomUUID(),randomUUID(),randomUUID()],period=`client-fixture-${randomUUID()}`;
 const connectionString=process.env.E2E_DATABASE_URL??'postgresql://reach:reach_local_only@127.0.0.1:5432/reach';
 function database(){
  if(!['127.0.0.1','localhost'].includes(new URL(connectionString).hostname))throw Error('Local fixture database required');
@@ -27,6 +27,9 @@ test.beforeAll(async({baseURL})=>{
    await db.query('INSERT INTO settings(id,payload) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',[sessionKey(email),JSON.stringify({version:'fixture-only'})]);
    await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,actual_yen,cost_usd,report) VALUES($1,$2,$3,$4,$5,300,'completed',11,0.0352,$6)",[ids[i],email,randomUUID(),`https://www.instagram.com/p/CLIENT_FIXTURE_${i}/`,period,JSON.stringify(report)]);
   }
+  await db.query('INSERT INTO settings(id,payload) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload',[sessionKey('admin-fixture@example.test'),JSON.stringify({version:'fixture-only'})]);
+  const checkpoint={status:'completed',names:Array.from({length:500},(_,i)=>`PRIVATE_FIXTURE_${i}`),profileInputs:[{username:'PRIVATE_FIXTURE_PROFILE',biography:'PRIVATE_FIXTURE_TEXT'}],runs:[],profileJournal:{runs:[{key:'profiles',runId:'PRIVATE_FIXTURE_RUN',status:'RUNNING',cleanup:'deleted',capUsd:1.3,costUsd:1.1}]},audience:{people:[]}};
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[ids[2],'admin-fixture@example.test',randomUUID(),'https://www.instagram.com/p/ADMIN_FIXTURE_ONLY/',period,JSON.stringify(checkpoint)]);
  }finally{await db.end();}
 });
 test.afterAll(async()=>{
@@ -34,7 +37,7 @@ test.afterAll(async()=>{
  try{
   await db.query('DELETE FROM live_analyses WHERE id=ANY($1::text[])',[ids]);
   await db.query('DELETE FROM live_budget_months WHERE period=$1',[period]);
-  await db.query('DELETE FROM settings WHERE id=ANY($1::text[])',[[sessionKey(owner),sessionKey(peer)]]);
+  await db.query('DELETE FROM settings WHERE id=ANY($1::text[])',[[sessionKey(owner),sessionKey(peer),sessionKey('admin-fixture@example.test')]]);
  }finally{await db.end();}
 });
 test('client sees only owned aggregates and cannot open admin data or recovery',async({page,context,baseURL})=>{
@@ -75,5 +78,22 @@ test('expanded quote checks the migrated database and budget without creating a 
   expect(quote).toMatchObject({scopeMode:'available_likes',estimatedYen:2989,ceilingYen:3000,monthlyApiBudgetYen:15000,canStart:true});
   expect((await db.query('SELECT period,spent_yen,reserved_yen FROM live_budget_months ORDER BY period')).rows).toEqual(before);
   expect((await db.query('SELECT id FROM live_analyses WHERE url=$1',['https://www.instagram.com/p/CLIENT_FIXTURE_QUOTE/'])).rows).toEqual([]);
+ }finally{await db.end();}
+});
+
+test('admin reads existing profile stop metadata without raw identities or changes to the stopped record',async({page,context,baseURL})=>{
+ await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ const db=database();await db.connect();
+ try{
+  const before=(await db.query('SELECT status,checkpoint,actual_yen,cost_usd FROM live_analyses WHERE id=$1',[ids[2]])).rows;
+  await page.goto('/admin/live-status');
+  await expect(page.getByText('取得済みの分析対象：500人 ／ 保存済みプロフィール：1人')).toBeVisible();
+  await expect(page.getByText('保存時の実行状態：RUNNING ／ 処理位置：unknown')).toBeVisible();
+  await expect(page.getByText('取得先から読み取った費用：1.1 USD（精算前）')).toBeVisible();
+  await expect(page.getByText('外部保存先の削除：確認済み')).toBeVisible();
+  await expect(page.getByRole('button',{name:/再開/})).toHaveCount(0);
+  expect(await page.content()).not.toContain('PRIVATE_FIXTURE');
+  await page.reload();await expect(page.getByRole('heading',{name:'保存済みの取得状況'})).toBeVisible();
+  expect((await db.query('SELECT status,checkpoint,actual_yen,cost_usd FROM live_analyses WHERE id=$1',[ids[2]])).rows).toEqual(before);
  }finally{await db.end();}
 });

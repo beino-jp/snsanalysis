@@ -1,3 +1,4 @@
+import {probeFailureReason} from './probe-failure.mjs';
 export function probePlan(raw) {
   const u = new URL(raw);
   if (
@@ -175,6 +176,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
       actor: step.actor,
       build: step.build,
       status: "starting",
+      phase: "starting",
       capUsd: step.cap,
     };
     journal.runs.push(entry);
@@ -192,6 +194,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         });
       entry.runId = run.id;
       entry.status = run.status;
+      entry.phase = "waiting";
       await save();
       const deadline = Date.now() + 180000;
       while (
@@ -201,6 +204,9 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         run = await client.run(run.id).waitForFinish({ waitSecs: 10 });
         if (!run) throw Error("実行状態を確認できません");
       }
+      entry.status=run.status;
+      if(Number.isFinite(run.usageTotalUsd)&&run.usageTotalUsd>=0)entry.costUsd=run.usageTotalUsd;
+      await save();
       if (run.status !== "SUCCEEDED") throw Error("Actorが成功しませんでした");
       if (
         run.pricingInfo?.pricingModel !== "PAY_PER_EVENT" ||
@@ -209,15 +215,38 @@ export async function executeProbe(client, plan, journal, save, onItems) {
       )
         throw Error("課金方式・実績が予約枠と一致しません");
       entry.costUsd = run.usageTotalUsd;
-      const page = await client
-        .dataset(run.defaultDatasetId)
-        .listItems({ limit: step.limit + 1, clean: true });
-      if (page.total > step.limit || page.items.length > step.limit)
-        throw Error("取得件数が上限を超えたため停止");
-      entry.summary = summarize(page.items, step.key);
-      if(step.key==='likes'&&page.items.some(row=>row.sourceShortcode!==new URL(step.input.posts[0]).pathname.split('/')[2]))throw Error('LIKERS_SOURCE_MISMATCH');
-      if (onItems) await onItems(step.key, page.items);
-      entry.status = "verified";
+      entry.phase="reading";await save();
+      if(step.key==='profiles'&&step.limit>40){
+        // Profile datasets include large image/post metadata. Read at most the
+        // old small-run count into memory; onItems persists only bounded text.
+        let offset=0,total;
+        const seen=new Set(),requested=new Set(step.input.usernames.map(name=>name.toLowerCase()));
+        do{
+          const limit=Math.min(20,step.limit-offset);
+          const page=await client.dataset(run.defaultDatasetId).listItems({offset,limit,clean:true});
+          if(!Number.isInteger(page.total)||page.total<0||page.total>step.limit)throw Error("取得件数が上限を超えたため停止");
+          if((total!==undefined&&page.total!==total)||!Array.isArray(page.items)||page.items.length>limit||offset+page.items.length>page.total||(!page.items.length&&offset<page.total))throw Error('PROFILE_PAGINATION_INVALID');
+          total=page.total;entry.datasetTotal=total;
+          summarize(page.items,step.key);
+          for(const item of page.items){const name=String(item.username).toLowerCase();if(!requested.has(name)||seen.has(name))throw Error('PROFILE_PAGINATION_INVALID');seen.add(name);}
+          entry.phase="saving";await save();
+          if(onItems)await onItems(step.key,page.items);
+          offset+=page.items.length;
+          entry.summary={profileRecords:offset};entry.phase="reading";await save();
+        }while(offset<total);
+      }else{
+        const page=await client.dataset(run.defaultDatasetId).listItems({limit:step.limit+1,clean:true});
+        if(page.total>step.limit||page.items.length>step.limit)throw Error("取得件数が上限を超えたため停止");
+        entry.datasetTotal=page.total;
+        entry.summary=summarize(page.items,step.key);
+        if(step.key==='likes'&&page.items.some(row=>row.sourceShortcode!==new URL(step.input.posts[0]).pathname.split('/')[2]))throw Error('LIKERS_SOURCE_MISMATCH');
+        entry.phase="saving";await save();
+        if(onItems)await onItems(step.key,page.items);
+      }
+      entry.status="verified";entry.phase="verified";
+    } catch(error){
+      entry.failureReason=probeFailureReason(error);await save();
+      throw error;
     } finally {
       if (!run) {
         entry.status = "start_unknown";

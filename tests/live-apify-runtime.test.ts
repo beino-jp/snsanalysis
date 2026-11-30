@@ -3,6 +3,7 @@ import {build} from 'esbuild';
 import {Miniflare,Response as MockResponse,convertV4MiniflareOptions} from 'miniflare';
 let runtime:Miniflare;
 let responseStatus=200;
+let slowResponse=false,polls=0;
 let requests:{method:string;host:string;path:string;query:string;body:string}[]=[];
 beforeAll(async()=>{
  const bundled=await build({stdin:{resolveDir:process.cwd(),contents:`
@@ -11,6 +12,7 @@ beforeAll(async()=>{
    const client=liveApifyClient('fixture-only-token');
    const mode=new URL(request.url).pathname;
    if(mode==='/start'){const run=await client.actor('apify/fixture').start({fixture:true},{build:'0.0.1',maxTotalChargeUsd:0.01,timeout:120,memory:512});return Response.json({id:run.id});}
+   if(mode==='/wait'){const run=await client.run('fixture-run').waitForFinish({waitSecs:2});return Response.json({status:run.status});}
    if(mode==='/items'){const page=await client.dataset('fixture-dataset').listItems({limit:2,clean:true});return Response.json({total:page.total,items:page.items});}
    if(mode==='/cleanup'){await client.dataset('fixture-dataset').delete();await client.run('fixture-run').delete();return Response.json({deleted:true});}
    const actor=await client.actor('apify/fixture').get();return Response.json({id:actor.id});
@@ -20,6 +22,8 @@ beforeAll(async()=>{
   const url=new URL(request.url);
   requests.push({method:request.method,host:url.host,path:url.pathname,query:url.search,body:await request.text()});
   if(url.host!=='api.apify.com')throw Error('UNEXPECTED_OUTBOUND_REQUEST');
+  if(slowResponse)await new Promise(resolve=>setTimeout(resolve,31000));
+  if(url.pathname==='/v2/actor-runs/fixture-run'&&url.searchParams.has('waitForFinish'))return new MockResponse(JSON.stringify({data:{id:'fixture-run',status:++polls===1?'RUNNING':'SUCCEEDED'}}),{headers:{'Content-Type':'application/json'}});
   if(responseStatus!==200)return new MockResponse(JSON.stringify({error:{message:'fixture-only-error',type:'fixture-error'}}),{status:responseStatus,headers:{'Content-Type':'application/json',Location:'https://redirect-fixture.invalid/'}});
   if(request.method==='DELETE')return new MockResponse(null,{status:204});
   if(url.pathname.endsWith('/items'))return new MockResponse(JSON.stringify([{fixture:true}]),{headers:{'Content-Type':'application/json','X-Apify-Pagination-Total':'1','X-Apify-Pagination-Count':'1','X-Apify-Pagination-Offset':'0','X-Apify-Pagination-Limit':'2'}});
@@ -50,3 +54,17 @@ it('supports external storage and run deletion through the SDK',async()=>{
  expect(await(await runtime.dispatchFetch('https://local-fixture.invalid/cleanup')).json()).toEqual({deleted:true});
  expect(requests.map(r=>r.method)).toEqual(['DELETE','DELETE']);
 });
+
+it('waits for a running actor using read-only polls in workerd without another paid start',async()=>{
+ responseStatus=200;requests=[];polls=0;
+ expect(await(await runtime.dispatchFetch('https://local-fixture.invalid/wait')).json()).toEqual({status:'SUCCEEDED'});
+ expect(requests).toHaveLength(2);expect(requests.every(r=>r.method==='GET')).toBe(true);
+});
+it('bounds a stalled HTTPS request at 30 seconds without a redirect or retry in workerd',async()=>{
+ responseStatus=200;requests=[];slowResponse=true;
+ try{
+  const start=Date.now();
+  expect(await(await runtime.dispatchFetch('https://local-fixture.invalid/metadata')).json()).toEqual({failed:true,status:null});
+  expect(Date.now()-start).toBeLessThan(35000);expect(requests).toHaveLength(1);
+ }finally{slowResponse=false;}
+},40000);

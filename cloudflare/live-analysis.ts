@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { withDatabaseUrl } from '../src/server/db';
 import { runLiveStage, stopLive,liveCheckpoint } from '../src/server/live/pipeline';
-import {reportLiveFailure} from '../src/server/live/failure';
+import {reportLiveFailure,recordLiveFailure} from '../src/server/live/failure';
 import {liveAudienceCount} from '../src/server/live/workflow-count';
 interface Env {HYPERDRIVE:{connectionString:string}}
 export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string}>{
@@ -13,7 +13,7 @@ export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string}>{
       const runStage=async(stage:'acquire'|'profiles'|'finish'|number)=>{
         await step.do(`live-${stage}`,{retries:{limit:0,delay:'1 second'},timeout:stage==='acquire'||stage==='profiles'?'15 minutes':'5 minutes'},async()=>{
           try{await db(()=>runLiveStage(id,stage));}
-          catch(error){reportLiveFailure(id,String(stage),error);throw Error('LIVE_STAGE_FAILED');}
+          catch(error){reportLiveFailure(id,String(stage),error);await db(()=>recordLiveFailure(id,String(stage),error)).catch(()=>{});throw Error('LIVE_STAGE_FAILED');}
           return {saved:true};
         });
       };

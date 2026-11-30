@@ -23,6 +23,18 @@ export default async function LiveStatus(){
     <dt>判定済み人数</dt><dd>{record.analyzedPeople}人</dd>
     <dt>未確定のAI応答</dt><dd>{record.pendingAiResponse?'あり':'なし'}</dd>
    </dl>
+   <h3>保存済みの取得状況</h3>
+   <p>取得済みの分析対象：{record.targetPeople??'不明'}人 ／ 保存済みプロフィール：{record.savedProfiles??'不明'}人</p>
+   {record.failure&&<p>停止した段階：{record.failure.stage} ／ 理由コード：{record.failure.reason}</p>}
+   {record.profileRuns.map(run=><div key={run.batch} className="panel live-card">
+    <h4>プロフィール取得 {run.batch}件目</h4>
+    <p>保存時の実行状態：{run.status} ／ 処理位置：{run.phase}</p>
+    <p>取得先の件数：{run.datasetTotal??'未保存'} ／ 読み取り確認済み件数：{run.savedRecords??'未保存'}</p>
+    <p>取得先から読み取った費用：{run.costUsd===null?'未確認':`${run.costUsd} USD（精算前）`}</p>
+    <p>外部保存先の削除：{run.cleanup==='deleted'?'確認済み':run.cleanup==='manual_cleanup_required'?'管理者確認が必要':run.cleanup==='pending'?'確認中':'未保存'}</p>
+    {run.reason!=='UNCLASSIFIED'&&<p>理由コード：{run.reason}</p>}
+   </div>)}
+   <p>古い記録で「未保存」「unknown」の項目は、失敗や0件を意味しません。保存されている情報だけを表示しています。この画面から取得・再開は行いません。</p>
    <h3>処理段階の保存状態</h3>
    {record.operations.length?<ul>{record.operations.map(op=><li key={op.stage}>{op.stage}：{op.state}</li>)}</ul>:<p>処理段階の記録はありません。</p>}
    <p>実行の開始を記録してから外部APIを呼ぶ仕組みです。予約枠の解除や処理の再開は、保存状態と外部の実行状況を照合して判断します。</p>
