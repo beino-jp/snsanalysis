@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {orchestrateLive} from '../src/server/live/orchestrate';
+import {orchestrateLive,cachedExecutionMode} from '../src/server/live/orchestrate';
 import {profileBatchCount,profileBatchCap} from '../src/server/live/profile-plan';
 it('keeps 1009 people in small durable profile batches and independent paid AI intents within the Free Workflow step limit',async()=>{
  const names:string[]=[],outputs:any[]=[],stages:any[]=[];
@@ -18,8 +18,19 @@ it('stops before another profile start or any AI after a batch fails',async()=>{
  await expect(orchestrateLive(step,true,run,async()=>1009)).rejects.toThrow('fixture-failure');
  expect(run.mock.calls.map(([stage])=>stage)).toEqual(['acquire','profile-setup','profile-batch-0','profile-batch-1']);
 });
-it('retains the original orchestration for older contracts',async()=>{
- const run=vi.fn(async(_stage:any)=>{}),step={async do<T>(_name:string,_options:any,fn:()=>Promise<T>){return fn();}};
+it('retains the paid-unit order for older contracts while grouping two people per durable step',async()=>{
+ const names:string[]=[],run=vi.fn(async(_stage:any)=>{}),step={async do<T>(name:string,_options:any,fn:()=>Promise<T>){names.push(name);return fn();}};
  await orchestrateLive(step,false,run,async()=>2);
  expect(run.mock.calls.map(args=>args[0])).toEqual(['acquire','profiles',0,1,'finish']);
+ expect(names).toEqual(['live-acquire','live-profiles','live-audience-count','live-audience-0','live-finish']);
+});
+
+it('replays the original mode after completion clears the database checkpoint, without executing a second set of steps',async()=>{
+ const cache=new Map<string,unknown>(),keys:string[]=[],run=vi.fn(async(_stage:any)=>{}),read=vi.fn(async()=>true);
+ const step={async do<T>(name:string,_options:any,fn:()=>Promise<T>):Promise<T>{if(cache.has(name))return cache.get(name) as T;keys.push(name);const value=await fn();cache.set(name,value);return value;}};
+ await orchestrateLive(step,await cachedExecutionMode(step,read),run,async()=>1020);
+ expect(keys).toHaveLength(567);expect(new Set(keys).size).toBe(567);const calls=run.mock.calls.length;
+ read.mockResolvedValue(false); // The completed row has checkpoint={}; its persisted Workflow mode wins.
+ await orchestrateLive(step,await cachedExecutionMode(step,read),run,async()=>{throw Error('NO_SECOND_READ');});
+ expect(read).toHaveBeenCalledTimes(1);expect(run.mock.calls).toHaveLength(calls);expect(keys).toHaveLength(567);
 });

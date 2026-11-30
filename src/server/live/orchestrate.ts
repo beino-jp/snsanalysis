@@ -1,4 +1,7 @@
 import {profileBatchCount,type LiveStage} from './profile-plan';
+// Settlement clears the checkpoint. Keep the initial mode in durable storage so
+// a replay after settlement follows the same steps without rereading that mode.
+export async function cachedExecutionMode(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},read:()=>Promise<boolean>){return step.do('live-execution-mode',{retries:{limit:0,delay:'1 second'},timeout:'1 minute'},read);}
 // Only small numeric/status results enter Workflow storage. Paid-unit intent and
 // personal data remain in PostgreSQL, including within a two-person AI step.
 export async function orchestrateLive(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},v2:boolean,run:(stage:LiveStage)=>Promise<void>,count:()=>Promise<number>){
@@ -10,8 +13,8 @@ export async function orchestrateLive(step:{do<T>(name:string,options:any,fn:()=
   await execute('profile-setup');
   for(let batch=0;batch<profileBatchCount(people);batch++)await execute(`profile-batch-${batch}`);
   await execute('profile-finish');
-  for(let index=0;index<people;index+=2)await step.do(`live-audience-${index}`,{retries:{limit:0,delay:'1 second'},timeout:'5 minutes'},async()=>{await run(index);if(index+1<people)await run(index+1);return {saved:true};});
- }else for(let index=0;index<people;index++)await execute(index);
+ }
+ for(let index=0;index<people;index+=2)await step.do(`live-audience-${index}`,{retries:{limit:0,delay:'1 second'},timeout:'5 minutes'},async()=>{await run(index);if(index+1<people)await run(index+1);return {saved:true};});
  await execute('finish');
  return {status:'completed'};
 }

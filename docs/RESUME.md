@@ -591,7 +591,7 @@ PR#18 https://github.com/beino-jp/snsanalysis/pull/18 の最終head48822d0808d7d
 
 本人の追加画面で、取得対象1,009人・保存済みプロフィール0人、旧プロフィール実行の保存時READY、費用未確認、外部削除確認済みを確認。旧コードは費用照合を通った後にcostUsdを設定し、finallyで外部削除の確認時に同じ状態を保存するため、今回の停止は完了確認または費用照合までに絞れる。PR#18のページング変更だけで今回が解消したとは主張しない。終端状態・実費は旧ログから復元できていない。本人の料金画面は月間Actor合計であり今回分と断定しない。実記録ID・料金画面の値はignored .live-test.local.jsonに保存。追加の取得は開始していない。
 
-新規available_likesはexecutionVersion=2とし、プロフィール開始自体を20人ずつの別durable stepへ分割する（結果の20件読み込みだけではない）。AIの独立したpaid intentは1人単位のまま、Workflow stepは2人ずつ。最大1,020人で566 steps、実数1,009人で561 steps。旧インフライト契約を自動変換しない。実数のプロフィール保存数を利用者向け進捗へ表示する。
+新規available_likesはexecutionVersion=2とし、プロフィール開始自体を20人ずつの別durable stepへ分割する（結果の20件読み込みだけではない）。AIの独立したpaid intentは1人単位のまま、Workflow stepは2人ずつ。最大1,020人で567 steps、実数1,009人で562 steps。旧インフライト契約を自動変換しない。実数のプロフィール保存数を利用者向け進捗へ表示する。
 
 管理者専用の続行は、同じ月・3,000円予約・未精算・保存済みacquire完了/3実行の費用/削除/対象一致・プロフィール1実行のみ/削除済み・保存プロフィール0/AI0・元のacquire completed/profiles startedの2 intentだけを厳格に確認する。前回費用不明を0円にせず、保存済みcap全額を見積もりへ含める。続行時だけAI入力上限5,000tokens（schemaと余裕込み）・出力1,600とし、根拠1,500文字は減らさない。実際の公開テキストを各20人の取得時に事前検査し、超えればAI開始前に停止する。日本語1,500文字の元テキストが同じまま枠内に収まることをworkerdで確認する。
 
@@ -600,3 +600,11 @@ GETでは保存済み内容と残る予約を読み取り確認して続行プ�
 重要：未確定の過去費用が残る場合、AIの全結果を検証して保存した後も、実費actual_yen/cost_usdはNULL、元の3,000円reservedは保持する。原価0円・上限額を実績額として精算しない。raw statusはmanual_check_required、report.source=server-analysis / analysisFinished=true / billingPending=trueを保存し、公開viewだけ分析完了として検証済み集計を返す。顧客UIに費用の確認操作は追加しない。管理者には費用未照合と予約保持を明示する。完了結果があることを理由に台帳を返金/解除しない。過去の実費の最終照合は別途残る。
 
 続行の検証：ローカルPostgreSQL込み全体53ファイル/204テスト成功後、追加した入力超過と3,000円超の拒否ケースも成功。架空1,009人で51回（20×50＋9）のプロフィール開始、反応一覧の再取得0回、AIの根拠付き結果、二重クリック時の新Workflow登録1回、成否不明dispatchの再作成なし、予約/過去支出を維持した結果公開を確認した。workerd/Chromium17ケース成功。実際の整形済みプロンプトで1,500文字の根拠を保持したまま5,000tokens以内に収まるケースと、超過時に課金前に停止するケースを確認。型検査・Cloudflareビルド・明示config dry-run成功。すべて架空サービス応答/ローカルDBで、実際の続行ボタンは押していない。
+
+PR#19を最終head9e3b6498d6907805ee68b435863a6d83e16a05a8でCI2件成功（53ファイル/206テスト）後に統合。main8f46e4ef12f252cb0c02419a7bba7028ae895dcdのtree一致とWorkers Builds成功を確認（Build b3476994-d7e9-4a88-a97e-87cff463ef71、Version 91c00c8c-560e-4645-b5d8-b5c9caf656fe）。実際の続行は未開始。
+
+### 完了後のWorkflow再開に備えた実行方式の固定
+
+精算でDB checkpointが空になるため、実行方式のbooleanを最初のdurable stepで保存する。完了のDB保存後にWorkflowが再開しても同じstep列をたどり、別方式の工程を始めない。最大1,020人で567 steps。旧契約の新しいWorkflowもAIを2人ずつのstepにまとめるが、1人ごとのpaid intentと取得範囲/順序は変更しない。架空のdurable cacheを使い、精算後にDB上の方式が変わっても追加の処理/DB読込なしで同じ結果になることを検証する。
+
+対象の4テスト、型検査、Cloudflareビルドと明示wrangler.jsonのdry-runが成功。追加の実API取得・続行は実行していない。
