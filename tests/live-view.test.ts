@@ -4,6 +4,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import LiveAnalysis from '../src/components/live-analysis';
 import {interestLabel} from '../src/domain/interest-label';
+import LiveResults from '../src/components/live-results';
 it('never sends individual identifiers, profile text or evidence in client results',()=>{
   const finding={value:'不明',confidence:0,reason:'private detail',evidence:['private quote']};
   const output=liveView({id:'test',checkpoint:{secret:'checkpoint-secret'},report:{audience:{people:[{username:'real-person',status:'analyzed',gender:finding,age:finding,interests:[{...finding,value:'旅行'}]}]}}});
@@ -51,4 +52,11 @@ it('exposes persisted profile counts without identities and keeps them separate 
  const view=liveView({status:'profiles',target_people:1009,profiles_received:40,processed_people:0,checkpoint:{names:['PRIVATE_USER']}});
  expect(view.profileProgress).toEqual({completed:40,total:1009});expect(view.progress).toEqual({completed:0,total:1009});expect(JSON.stringify(view)).not.toContain('PRIVATE_USER');
  expect(liveView({status:'profiles',target_people:1009,profiles_received:1010}).profileProgress).toBeUndefined();
+});
+it('shows aggregate retrieval gaps without treating unavailable users as private or inferring their demographics',()=>{
+ const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
+ const report={displayedLikes:100,displayedComments:2,commentRecords:2,uniqueCommenters:2,profileCoverage:{requested:2,received:1,unavailable:1,privateData:'MUST_NOT_EXPOSE'},audience:{people:['fixture_a','fixture_b'].map(username=>({username,status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}))}};
+ const view=liveView({report});expect(view.report?.profileCoverage).toEqual({requested:2,received:1,unavailable:1});expect(view.report?.gender).toEqual({不明:2});expect(view.report?.privatePeople).toBe(0);
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
+ expect(liveView({report:{...report,profileCoverage:{requested:2,received:2,unavailable:1}}}).report?.profileCoverage).toBeUndefined();
 });

@@ -11,6 +11,12 @@ export function profileInputs(items:any[],expanded:boolean){
   const privateAccount=!!(p.private||p.isPrivate);
   let remaining=privateAccount?0:expanded?1500:Infinity;
   const retain=(value:unknown,limit:number)=>{const text=publicText(value,Math.min(limit,remaining));remaining-=text.length;return text;};
+  if(p.unavailable===true)return {username:p.username.toLowerCase(),unavailable:true,private:false,biography:'',latestPosts:[]};
   return {username:p.username.toLowerCase(),private:privateAccount,biography:retain(p.biography,1500),latestPosts:(p.latestPosts??[]).slice(0,20).map((post:any)=>({caption:retain(post?.caption,400),publishedAt:typeof post?.timestamp==='string'&&Number.isFinite(Date.parse(post.timestamp))?new Date(post.timestamp).toISOString():null})).filter((post:any)=>post.caption.length>0)};
  });
+}
+export function profileCoverage(state:any){
+ const names:string[]=state.names??[],received=new Set((state.profileInputs??[]).filter((p:any)=>!p.unavailable).map((p:any)=>p.username));
+ const count=names.filter(name=>received.has(name)).length;
+ return {requested:names.length,received:count,unavailable:names.length-count};
 }

@@ -68,5 +68,5 @@ export async function settleLive(id:string,costUsd:number,report:unknown){
   });
 }
 export async function ownedLive(owner:string,id?:string){
-  return query(`SELECT id,url,status,ceiling_yen,actual_yen,cost_usd,report,error,created_at,completed_at,COALESCE(jsonb_array_length(checkpoint->'names'),0) AS target_people,COALESCE(jsonb_array_length(checkpoint->'profileInputs'),0) AS profiles_received,COALESCE(jsonb_array_length(checkpoint->'audience'->'people'),0) AS processed_people FROM live_analyses WHERE owner_email=$1 ${id?'AND id=$2':''} ORDER BY created_at DESC LIMIT 50`,id?[owner.toLowerCase(),id]:[owner.toLowerCase()]);
+  return query(`SELECT id,url,status,ceiling_yen,actual_yen,cost_usd,report,error,created_at,completed_at,COALESCE(jsonb_array_length(checkpoint->'names'),0) AS target_people,(SELECT count(*)::int FROM jsonb_array_elements(COALESCE(checkpoint->'profileInputs','[]'::jsonb)) AS p WHERE p->>'unavailable' IS DISTINCT FROM 'true') AS profiles_received,COALESCE(jsonb_array_length(checkpoint->'audience'->'people'),0) AS processed_people FROM live_analyses WHERE owner_email=$1 ${id?'AND id=$2':''} ORDER BY created_at DESC LIMIT 50`,id?[owner.toLowerCase(),id]:[owner.toLowerCase()]);
 }

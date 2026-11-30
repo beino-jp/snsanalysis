@@ -8,6 +8,7 @@ export type LiveAggregate={
  interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];campaign?:ReturnType<typeof aggregateCampaign>;
 };
 export type LiveReportView=LiveAggregate&{
+ profileCoverage?:{requested:number;received:number;unavailable:number};
  ai?:{provider:'openai';model:'gpt-4.1-mini';calls:number};
  scopeMode?:'comments'|'comments_and_likes'|'available_likes';
  displayedLikes:number;displayedComments:number;commentRecords:number;uniqueCommenters:number;
@@ -33,6 +34,8 @@ export function liveView(row:Record<string,any>){
   const assessment:CampaignAssessment=report.campaignAssessment??savedIceAssessment(people);
   const campaign=(subset:AudiencePerson[])=>aggregateCampaign(assessment,new Set(subset.map(p=>p.username)),report.campaignAssessment?'ai':'saved_findings');
   publicReport={...aggregate(people),campaign:campaign(people),scopeMode:report.scopeMode==='available_likes'?'available_likes':report.scopeMode==='comments_and_likes'?'comments_and_likes':'comments',displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  const coverage=report.profileCoverage;
+  if(coverage&&[coverage.requested,coverage.received,coverage.unavailable].every(n=>Number.isInteger(n)&&n>=0&&n<=1020)&&coverage.requested===people.length&&coverage.received+coverage.unavailable===coverage.requested)publicReport.profileCoverage={requested:coverage.requested,received:coverage.received,unavailable:coverage.unavailable};
   if(report.aiUsage?.provider==='openai'&&report.aiUsage?.model==='gpt-4.1-mini'&&Number.isInteger(report.aiUsage.calls)&&report.aiUsage.calls>=0)publicReport.ai={provider:'openai',model:'gpt-4.1-mini',calls:report.aiUsage.calls};
   if(['comments_and_likes','available_likes'].includes(report.scopeMode)&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){
    const comments=new Set<string>(report.engagements.comments),likes=new Set<string>(report.engagements.likes);

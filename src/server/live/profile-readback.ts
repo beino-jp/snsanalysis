@@ -3,7 +3,7 @@ import {validateEngagementAcquisition} from '../../domain/engagement-report';
 import {campaignPlan,campaignBrief} from '../../domain/live-campaign';
 import {PROFILE_BATCH_SIZE,profileBatchCount,profileBatchCap,RECOVERY_AI_INPUT_TOKENS} from './profile-plan';
 import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
-function canonical(value:any):any{if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));return value;}
+export function canonical(value:any):any{if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));return value;}
 export function profileReadbackPlan(row:any,operations:any[]){
  const cp=row.checkpoint,period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
  const refuse=()=>{throw Error('CONTINUATION_UNAVAILABLE');};

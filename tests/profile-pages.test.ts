@@ -19,7 +19,7 @@ it.each(['empty','overflow','duplicate','unknown'])('fails closed on %s paginati
  const f=fixture(mode),journal:any={runs:[]},saved:string[]=[];
  await expect(executeProbe(f.client,plan,journal,async()=>{},async(_:string,items:any[])=>{saved.push(...items.map(p=>p.username));})).rejects.toThrow();
  expect(f.start).toHaveBeenCalledTimes(1);expect(saved).toHaveLength(mode==='empty'?100:mode==='duplicate'?20:0);
- expect(journal.runs[0]).toMatchObject({status:'SUCCEEDED',costUsd:1.2,cleanup:'deleted',failureReason:mode==='overflow'?'ACTOR_RECORD_LIMIT':'PROFILE_PAGINATION_INVALID'});
+ expect(journal.runs[0]).toMatchObject({status:'SUCCEEDED',costUsd:1.2,cleanup:'retained_for_recovery',failureReason:mode==='overflow'?'ACTOR_RECORD_LIMIT':mode==='unknown'?'PROFILE_OUTPUT_INVALID':'PROFILE_PAGINATION_INVALID'});
 });
 it('retains the terminal status and reported charge when an actor times out, without treating it as successful acquisition',async()=>{
  const f=fixture('timeout'),journal:any={runs:[]};
