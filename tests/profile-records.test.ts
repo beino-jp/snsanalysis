@@ -18,7 +18,6 @@ it.each([
  [{username:'foreign',error:'not_found'}],
  [{}],
  [{username:'a',inputUrl:'https://foreign.example.test/a/'}],
- [{error:true}],
 ].map(items=>({items})))('rejects an unrelated or structurally unknown response: $items',({items})=>{
  expect(()=>profileRecords(items,['a','b'])).toThrow('PROFILE_OUTPUT_INVALID');
 });
@@ -31,6 +30,13 @@ it('does not attribute a renamed or conflicting profile to the requested user, a
  expect(changed.items.find((r:any)=>r.username==='a')).toMatchObject({unavailable:true,biography:''});expect(changed.summary.validProfileRecords).toBe(1);
  const duplicates=profileRecords([{username:'a',biography:'MUST_NOT_USE'},{username:'a',biography:'OTHER'}],['a','b']);
  expect(duplicates.summary.unavailableProfiles).toBe(2);expect(JSON.stringify(duplicates.items)).not.toContain('MUST_NOT_USE');
+});
+it('never uses profile text from an error row even when error details have a different representation',()=>{
+ for(const error of [true,{type:'not_found'},'not_found']){
+  const page=profileRecords([{username:'a',error,biography:'MUST_NOT_USE'}],['a']);
+  expect(page.summary.validProfileRecords).toBe(0);expect(JSON.stringify(page.items)).not.toContain('MUST_NOT_USE');
+ }
+ expect(profileRecords([{username:'a',requestErrorMessages:['PRIVATE_ERROR'],biography:'MUST_NOT_USE'}],['a']).items[0]).toMatchObject({unavailable:true,biography:''});
 });
 it('persists usable profiles and unavailable outcomes from one successful Actor before deleting its external copy despite a differing source total',async()=>{
  const names=Array.from({length:20},(_,i)=>`fixture_${i}`),start=vi.fn(),deleted=vi.fn(async()=>{}),onItems=vi.fn(async(_key:string,items:any[])=>{expect(items).toHaveLength(20);expect(items.filter(p=>p.unavailable)).toHaveLength(7);});

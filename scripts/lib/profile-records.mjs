@@ -18,7 +18,7 @@ export function profileRecords(items,names,{complete=true}={}){
   if(input&&!requested.has(input))throw Error('PROFILE_OUTPUT_INVALID');
   const conflict=new Set(identities).size>1||identities.some(n=>!requested.has(n))||(input&&identities.some(n=>n!==input));
   if(conflict&&!input)throw Error('PROFILE_OUTPUT_INVALID');
-  const name=input??identities[0],failed=conflict||(typeof row.error==='string'&&row.error.length>0)||(typeof row.errorDescription==='string'&&row.errorDescription.length>0);
+  const name=input??identities[0],failed=conflict||!!row.error||!!row.errorDescription||(Array.isArray(row.requestErrorMessages)&&row.requestErrorMessages.length>0);
   if(!name){if(failed){unidentified++;continue;}throw Error('PROFILE_OUTPUT_INVALID');}
   if(failed||!row.username||records.has(name)){records.set(name,{username:name,unavailable:true,private:false,biography:'',latestPosts:[]});}
   else{if(typeof row.username!=='string'||!username.test(row.username))throw Error('PROFILE_OUTPUT_INVALID');records.set(name,{...row,username:name,unavailable:false});}

@@ -1,7 +1,7 @@
 import {afterAll,afterEach,describe,expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {query,db} from '../src/server/db';
-const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn(),client:null as any,retry:false}));
+const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn(),client:null as any,retry:false,mixed:false}));
 vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:external.probe}));
 vi.mock('../src/server/live/apify-client',()=>({liveApifyClient:()=>external.client}));
 vi.mock('openai',()=>({default:class{chat={completions:{create:external.ai}};}}));
@@ -21,6 +21,7 @@ function fakeServices(batchSizes:number[],profilesOnly=false){
     else if(step.key==='comments'){items=Array.from({length:20},(_,i)=>({ownerUsername:`comment_${i}`,ownerId:String(i+10),text:'fixture'}));summary={commentRecords:20,uniqueCommenters:20};costUsd=0.01;}
     else if(step.key==='likes'){expect(step.limit).toBe(1000);expect(step.cap).toBe(1.32);items=Array.from({length:1000},(_,i)=>({username:`like_${i}`,userId:String(i+100)}));summary={likerRecords:1000};costUsd=1.3015;}
     else{batchSizes.push(step.input.usernames.length);expect(step.input.usernames.length).toBeLessThanOrEqual(20);costUsd=step.input.usernames.length*0.0026;expect(step.cap).toBeGreaterThanOrEqual(costUsd-1e-9);summary={};items=step.input.usernames.map((username:string)=>({username,private:username!=='comment_0',biography:username==='comment_0'?'女性。25歳。アイススケートが好きです。':'PRIVATE_TEXT_MUST_NOT_BE_RETAINED',latestPosts:[]}));}
+    if(step.key==='profiles'&&external.mixed){items[items.length-1]={inputUrl:`https://www.instagram.com/${items[items.length-1].username}/`,error:'not_found',biography:'PRIVATE_TEXT_MUST_NOT_BE_RETAINED'};items[items.length-2]={inputUrl:`https://www.instagram.com/${items[items.length-2].username}/`,error:{type:'not_found'},biography:'PRIVATE_TEXT_MUST_NOT_BE_RETAINED'};items[items.length-3]={error:true};const page=profileRecords(items,step.input.usernames);items=page.items;summary=page.summary;}
     if(step.key==='profiles'&&external.retry&&batchSizes.length===1){items[0]={inputUrl:`https://www.instagram.com/${items[0].username}/`,error:'not_found'};items=profileRecords(items,step.input.usernames).items;}
     await onItems(step.key,items);journal.runs.push({key:step.key,capUsd:step.cap,actor:step.actor,status:'verified',cleanup:'deleted',costUsd,summary});await save();
    }journal.status='completed';await save();
@@ -32,9 +33,10 @@ function fakeServices(batchSizes:number[],profilesOnly=false){
    return {usage:{prompt_tokens:500,completion_tokens:400},choices:[{finish_reason:'stop',message:{content:JSON.stringify({person:{username:'comment_0',status:'analyzed',gender:{value:'女性',confidence:0.9,reason:'本人記述',evidence:['女性']},age:{value:'20代',confidence:0.9,reason:'本人記述',evidence:['25歳']},interests:[{value:'アイススケート',confidence:0.9,reason:'本人記述',evidence:['アイススケートが好きです']}],description:''},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c2'?'unknown':'match',evidence:c.id==='c2'?[]:[{sourceIndex:0,quote:'アイススケートが好きです'}]}))})}}]};
   });
 }
-afterEach(()=>vi.unstubAllEnvs());
+afterEach(()=>{vi.unstubAllEnvs();external.mixed=false;external.retry=false;});
 describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with isolated fake services',()=>{
- it('finishes 1000 likers and 20 commenters with bounded profile batches, grounded demographics, no private text and one settlement',async()=>{
+ it('finishes 1020 targets with unavailable, missing and differently formatted errors in every batch, without inferring their demographics or stopping other users',async()=>{
+  external.mixed=true;
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
   const owner=`expanded-${randomUUID()}@example.test`,url='https://www.instagram.com/p/FIXTURE_ONLY/',requestKey=randomUUID();
   const period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
@@ -51,6 +53,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    await runLiveStage(id,'finish');await runLiveStage(id,'finish');
    const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],result=liveView(row).report!;
    expect(row.status).toBe('completed');expect(row.ceiling_yen).toBe(3000);expect(row.actual_yen).toBeLessThan(3000);expect(row.checkpoint).toEqual({});
+   expect(result.profileCoverage).toEqual({requested:1020,received:867,unavailable:153});expect(result.privatePeople).toBe(866);expect(result.insufficientPeople).toBe(153);
    expect(result.analyzedPeople).toBe(1020);expect(result.engagement).toMatchObject({likerLimit:1000,identifiedLikers:1000,commentPeople:20,bothPeople:0});
    expect(result.gender).toEqual({女性:1,不明:1019});expect(result.age).toEqual({'20代':1,不明:1019});
    expect(result.campaign?.criteria.map(c=>c.matched)).toEqual([1,0,0]);expect(result.cohorts?.likes.gender).toEqual({不明:1000});
