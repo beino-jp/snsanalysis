@@ -1,4 +1,4 @@
-const known=new Set(['LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
+const known=new Set(['AI_INPUT_LIMIT','AI_TOKEN_LIMIT_EXCEEDED','LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
 export function liveFailureReason(error:unknown){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  const e=error as {code?:unknown;message?:unknown;name?:unknown;statusCode?:unknown};
@@ -10,5 +10,5 @@ export function liveFailureReason(error:unknown){
  return 'UNCLASSIFIED';
 }
 export function reportLiveFailure(id:string,stage:string,error:unknown){
- console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:/^(?:acquire|profiles|finish|dispatch|recovery|[0-9]|[123][0-9])$/.test(stage)?stage:'unknown',reason:liveFailureReason(error)}));
+ console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:(/^(?:acquire|profiles|finish|dispatch|recovery)$/.test(stage)||(/^\d{1,4}$/.test(stage)&&Number(stage)<1020))?stage:'unknown',reason:liveFailureReason(error)}));
 }

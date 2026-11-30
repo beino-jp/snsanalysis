@@ -20,3 +20,7 @@ it('scopes the latest record lookup to the authenticated owner and performs only
  expect(f.query.mock.calls[0][1]).toEqual(['owner@example.test']);expect(f.query.mock.calls[1][1]).toEqual(['fixture']);
  for(const [sql]of f.query.mock.calls)expect(sql).toMatch(/^SELECT /);
 });
+it('counts completed audiences after raw checkpoints are cleared and includes the expanded numeric stages without exposing identities',()=>{
+ const result=diagnosticSnapshot({status:'completed',checkpoint:{},report:{audience:{people:[{username:'private-id'}]}}},[{key:'1019',state:'completed'},{key:'1020',state:'started'}]);
+ expect(result.analyzedPeople).toBe(1);expect(result.operations).toEqual([{stage:'1019',state:'completed'}]);expect(JSON.stringify(result)).not.toContain('private-id');
+});

@@ -32,3 +32,7 @@ it('aggregates campaign evidence for each source cohort without exposing identit
  const view=liveView({report});expect(view.report?.campaign?.matchedPeople).toBe(1);expect(view.report?.cohorts?.likes.campaign?.analyzedPeople).toBe(2);expect(view.report?.ai?.provider).toBe('openai');
  expect(JSON.stringify(view)).not.toMatch(/private exact quote|"username"|"sourceIndex"/);
 });
+it('bounds a 1000-liker plus 20-comment campaign including all profile batches and token allowances below 3000 yen',()=>{
+ const estimate=estimateLive('https://www.instagram.com/p/FIXTURE_ONLY/',true,true,true);
+ expect(estimate).toBe(2989);expect(()=>requireEstimateWithinLimit(estimate)).not.toThrow();
+});

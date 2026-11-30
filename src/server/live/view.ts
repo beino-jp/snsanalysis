@@ -3,19 +3,23 @@ import {aggregateCampaign,savedIceAssessment,type CampaignAssessment} from '../.
 import {interestLabel} from '../../domain/interest-label';
 import {groupInterests,type InterestGroup} from '../../domain/interest-groups';
 export type LiveAggregate={
+ genderAge?:{gender:string;age:string;count:number}[];
  analyzedPeople:number;gender:Record<string,number>;age:Record<string,number>;interestPeople:number;
  interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];campaign?:ReturnType<typeof aggregateCampaign>;
 };
 export type LiveReportView=LiveAggregate&{
  ai?:{provider:'openai';model:'gpt-4.1-mini';calls:number};
+ scopeMode?:'comments'|'comments_and_likes'|'available_likes';
  displayedLikes:number;displayedComments:number;commentRecords:number;uniqueCommenters:number;
- engagement?:{likerRecords:number;identifiedLikers:number;unidentifiedLikers:number;commentPeople:number;bothPeople:number;likersStatus:'received'|'empty_or_unavailable'};
+ engagement?:{likerLimit?:number;likerRecords:number;identifiedLikers:number;unidentifiedLikers:number;commentPeople:number;bothPeople:number;likersStatus:'received'|'empty_or_unavailable'};
  cohorts?:{comments:LiveAggregate;likes:LiveAggregate};
 };
 function aggregate(people:AudiencePerson[]):LiveAggregate{
  const interests=new Map<string,number>();
  for(const person of people)for(const value of new Set(person.interests.map(f=>interestLabel(f.value))))interests.set(value,(interests.get(value)??0)+1);
- return {analyzedPeople:people.length,gender:audienceCounts(people,'gender'),age:audienceCounts(people,'age'),interestPeople:people.filter(person=>person.interests.length>0).length,
+ const cross=new Map<string,{gender:string;age:string;count:number}>();
+ for(const person of people){const gender=person.gender.value,age=person.age.value,key=gender+'|'+age;cross.set(key,{gender,age,count:(cross.get(key)?.count??0)+1});}
+ return {genderAge:[...cross.values()],analyzedPeople:people.length,gender:audienceCounts(people,'gender'),age:audienceCounts(people,'age'),interestPeople:people.filter(person=>person.interests.length>0).length,
   interests:[...interests].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ja')).map(([label,count])=>({label,count})),interestGroups:groupInterests(people),
   privatePeople:people.filter(person=>person.status==='private').length,insufficientPeople:people.filter(person=>person.status==='insufficient').length};
 }
@@ -27,16 +31,18 @@ export function liveView(row:Record<string,any>){
  if(report){
   const assessment:CampaignAssessment=report.campaignAssessment??savedIceAssessment(people);
   const campaign=(subset:AudiencePerson[])=>aggregateCampaign(assessment,new Set(subset.map(p=>p.username)),report.campaignAssessment?'ai':'saved_findings');
-  publicReport={...aggregate(people),campaign:campaign(people),displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  publicReport={...aggregate(people),campaign:campaign(people),scopeMode:report.scopeMode==='available_likes'?'available_likes':report.scopeMode==='comments_and_likes'?'comments_and_likes':'comments',displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
   if(report.aiUsage?.provider==='openai'&&report.aiUsage?.model==='gpt-4.1-mini'&&Number.isInteger(report.aiUsage.calls)&&report.aiUsage.calls>=0)publicReport.ai={provider:'openai',model:'gpt-4.1-mini',calls:report.aiUsage.calls};
-  if(report.scopeMode==='comments_and_likes'&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){
+  if(['comments_and_likes','available_likes'].includes(report.scopeMode)&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){
    const comments=new Set<string>(report.engagements.comments),likes=new Set<string>(report.engagements.likes);
    const commentPeople=people.filter(person=>comments.has(person.username)),likePeople=people.filter(person=>likes.has(person.username));
-   publicReport.engagement={likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
+   publicReport.engagement={likerLimit:report.scopeMode==='available_likes'?1000:20,likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
    publicReport.cohorts={comments:{...aggregate(commentPeople),campaign:campaign(commentPeople)},likes:{...aggregate(likePeople),campaign:campaign(likePeople)}};
   }
  }
  // Only aggregate values leave the server. Never return identities or evidence quotes.
- return {id:row.id,url:row.url,status:row.status,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,costUsd:row.cost_usd,error:row.error,createdAt:row.created_at,report:publicReport};
+ const target=Number(row.target_people),processed=Number(row.processed_people);
+ const progress=Number.isInteger(target)&&target>0&&target<=1020&&Number.isInteger(processed)&&processed>=0&&processed<=target?{completed:processed,total:target}:undefined;
+ return {...progress?{progress}:{},id:row.id,url:row.url,status:row.status,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,costUsd:row.cost_usd,error:row.error,createdAt:row.created_at,report:publicReport};
 }
 export type LiveView=ReturnType<typeof liveView>;

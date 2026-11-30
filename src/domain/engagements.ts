@@ -4,7 +4,7 @@ export function engagementIdentity(value:unknown,userId?:unknown):EngagementIden
  if(value!==null&&value!==undefined&&(typeof value!=='string'||!namePattern.test(value)))throw Error('ENGAGEMENT_FORMAT_INVALID');
  return {username:typeof value==='string'?value.toLowerCase():null,...(typeof userId==='string'&&/^\d{1,40}$/.test(userId)?{userId}:{} )};
 }
-export function mergeEngagements(comments:EngagementIdentity[],likes:EngagementIdentity[],owner:string,ownerId?:string){
+export function mergeEngagements(comments:EngagementIdentity[],likes:EngagementIdentity[],owner:string,ownerId?:string,limit=40){
  if(!namePattern.test(owner))throw Error('POST_OWNER_MISSING');
  const own=owner.toLowerCase();
  const records=[...comments,...likes].filter(row=>row.username!==own&&(!ownerId||row.userId!==ownerId));
@@ -22,6 +22,6 @@ export function mergeEngagements(comments:EngagementIdentity[],likes:EngagementI
  const commentNames=[...new Set(comments.map(canonical).filter((name):name is string=>name!==null))];
  const likerNames=[...new Set(likes.map(canonical).filter((name):name is string=>name!==null))];
  const names=[...new Set([...commentNames,...likerNames])];
- if(names.length>40)throw Error('ENGAGEMENT_LIMIT_EXCEEDED');
+ if(names.length>limit)throw Error('ENGAGEMENT_LIMIT_EXCEEDED');
  return {names,comments:commentNames,likes:likerNames,both:commentNames.filter(name=>likerNames.includes(name)),unidentifiedLikers:likes.filter(row=>row.username!==own&&(!ownerId||row.userId!==ownerId)&&!canonical(row)).length};
 }

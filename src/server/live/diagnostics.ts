@@ -10,10 +10,10 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   acquireState:['created','ready','completed','manual_check_required'].includes(checkpoint.status)?checkpoint.status:'unknown',
   acquisitionRecords:runs.length,acquisitionRunIds:runs.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
   profileRecords:profiles.length,profileRunIds:profiles.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
-  analyzedPeople:list(checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
+  analyzedPeople:list(row.status==='completed'?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>['acquire','profiles','preflight-before-recovery'].includes(op.key)||/^(?:[0-9]|[123][0-9])$/.test(op.key)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){

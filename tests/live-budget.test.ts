@@ -2,7 +2,7 @@ import { afterAll,afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import { query,db } from '../src/server/db';
-import { liveLimits,reserveLive,settleLive,ownedLive,canReserveLive } from '../src/server/live/budget';
+import { liveLimits,reserveLive,settleLive,ownedLive,canReserveLive,expandedBudgetReady } from '../src/server/live/budget';
 import { paidOnce } from '../src/server/live/pipeline';
 function config(){
   for(const [k,v] of Object.entries({LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'300',DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',APIFY_TOKEN:'test',OPENAI_API_KEY:'test',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
@@ -10,7 +10,7 @@ function config(){
 afterEach(()=>vi.unstubAllEnvs());
 it('refuses live analysis without explicit enablement, reviewed prices and invitation-only authentication',()=>{
   config();expect(()=>liveLimits()).not.toThrow();
-  for(const [key,value] of [['DEMO_AUTH','true'],['LIVE_ANALYSIS_ENABLED','false'],['LIVE_MONTHLY_API_BUDGET_YEN','10000'],['OPENAI_MODEL','another-model'],['OPENAI_INPUT_USD_PER_MILLION','1']]){
+  for(const [key,value] of [['DEMO_AUTH','true'],['LIVE_ANALYSIS_ENABLED','false'],['LIVE_MONTHLY_API_BUDGET_YEN','15001'],['OPENAI_MODEL','another-model'],['OPENAI_INPUT_USD_PER_MILLION','1']]){
     config();vi.stubEnv(key,value);expect(()=>liveLimits()).toThrow();
   }
 });
@@ -29,9 +29,9 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   });
   const request=(tag:string)=>({url:`https://www.instagram.com/p/TEST_${tag}/`,requestKey:randomUUID(),confirmed:true as const});
-  it('uses the deployed 600 yen cap to admit the next reservation while keeping prior spend and the per-run cap',async()=>{
+  it('preserves the legacy 600 yen cap to admit the next reservation while keeping prior spend and the per-run cap',async()=>{
     const deployed=JSON.parse(readFileSync('wrangler.json','utf8'));
-    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN',deployed.vars.LIVE_MONTHLY_API_BUDGET_YEN);
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','600');
     await query('UPDATE live_budget_months SET spent_yen=20 WHERE period=$1',[period]);
     expect(await canReserveLive()).toBe(true);
     const results=await Promise.allSettled([reserveLive(owner,request('NEXT_A')),reserveLive(owner,request('NEXT_B'))]);
@@ -41,6 +41,32 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     expect(ledger).toEqual({spent_yen:20,reserved_yen:300});expect(await canReserveLive()).toBe(false);
     const record=(await ownedLive(owner,(admitted[0] as PromiseFulfilledResult<{id:string}>).value.id))[0];
     expect(record.ceiling_yen).toBe(300);
+  });
+  it('admits expanded 3000 yen reservations atomically under the approved 15000 yen monthly cap without resetting spend',async()=>{
+    const deployed=JSON.parse(readFileSync('wrangler.json','utf8'));
+    expect(deployed.vars.LIVE_MONTHLY_API_BUDGET_YEN).toBe('15000');vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN',deployed.vars.LIVE_MONTHLY_API_BUDGET_YEN);
+    await query('UPDATE live_budget_months SET spent_yen=20 WHERE period=$1',[period]);
+    const requests=Array.from({length:6},(_,i)=>({...request(`EXPANDED_${i}`),scopeMode:'available_likes' as const}));
+    const results=await Promise.allSettled(requests.map(r=>reserveLive(owner,r)));
+    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(4);
+    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0]).toEqual({spent_yen:20,reserved_yen:12000});
+    expect(await canReserveLive(3000)).toBe(false);
+    const index=results.findIndex(r=>r.status==='fulfilled');const first=await reserveLive(owner,requests[index]);
+    expect(first.created).toBe(false);expect((await ownedLive(owner,first.id))[0].ceiling_yen).toBe(3000);
+  });
+  it('blocks expanded admission until the targeted migration succeeds, preserving legacy analyses and ledger balances',async()=>{
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','15000');
+    const legacy=await reserveLive(owner,request('MIGRATION_LEGACY'));
+    try{
+      await query('ALTER TABLE live_analyses DROP CONSTRAINT live_analyses_ceiling_yen_check');
+      await query('ALTER TABLE live_analyses ADD CONSTRAINT live_analyses_ceiling_yen_check CHECK(ceiling_yen BETWEEN 1 AND 300)');
+      expect(await expandedBudgetReady()).toBe(false);
+      await expect(reserveLive(owner,{...request('MIGRATION_EXPANDED'),scopeMode:'available_likes'})).rejects.toThrow('EXPANDED_SETUP_REQUIRED');
+      expect((await query('SELECT reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0].reserved_yen).toBe(300);
+      const sql=readFileSync('db/migrations/20261130_expand_live_ceiling.sql','utf8');
+      await query(sql);expect(await expandedBudgetReady()).toBe(true);
+      expect((await ownedLive(owner,legacy.id))[0].ceiling_yen).toBe(300);
+    }finally{await query(readFileSync('db/migrations/20261130_expand_live_ceiling.sql','utf8'));}
   });
   it('reports insufficient capacity before starting, without reserving or changing balances',async()=>{
     expect(await canReserveLive()).toBe(true);
