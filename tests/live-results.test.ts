@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {createElement} from 'react';
 import LiveResults from '../src/components/live-results';
 import {prOutcomeFixture} from './fixtures/pr-outcome';
+import {matchedAudienceFixture} from './fixtures/matched-audience';
 const report={displayedLikes:100,displayedComments:50,commentRecords:4,uniqueCommenters:4,analyzedPeople:3,gender:{女性:1,不明:2},age:{不明:3},privatePeople:1,insufficientPeople:1,interestPeople:1,interests:[{label:'旅行',count:1}]};
 it('uses all analyzed people as the denominator and separates evidence coverage from demographics',()=>{
  const html=renderToStaticMarkup(createElement(LiveResults,{report,actualYen:11}));
@@ -35,12 +36,18 @@ it('distinguishes an unperformed campaign assessment from rejection and retains 
 it('puts the bounded campaign finding before demographics without scoring PR success or extrapolating to all likes',()=>{
  const fixture=prOutcomeFixture().report!;
  const html=renderToStaticMarkup(createElement(LiveResults,{report:fixture,actualYen:null}));
- expect(html).toContain('案件に合う人からの反応を確認できました');expect(html).toContain('1,009人中 19人');
+ expect(html).toContain('案件条件との接点を19人に確認しました');expect(html).toContain('1,009人中 19人');
  expect(html).toContain('6,400');expect(html).toContain('このうち <strong>1,000人</strong> を今回の分析対象に');
  expect(html).toContain('来場・購買・問い合わせなどの実績は未取得');expect(html).not.toContain('いいねから分析');
  expect(html.indexOf('今回のPRで確認できたこと')).toBeLessThan(html.indexOf('性別・年代'));
  expect(html).toContain('1.9%');expect(html).toContain('不明 <strong>1,003人</strong>');
  expect(html.indexOf('旅行・お出かけ')).toBeLessThan(html.indexOf('その他の関心'));
+});
+it('initially shows interests and demographics of the 41 matched people, while keeping the whole-population reference explicit',()=>{
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:matchedAudienceFixture().report!,actualYen:null}));
+ expect(html).toContain('案件に接点がある41人の特徴');expect(html).toContain('41人中 24人');expect(html).not.toContain('1,009人中 164人');
+ expect(html).toContain('反応した人全体');expect(html).toContain('1,009人');expect(html).toContain('この人たちの普段の趣味・関心');expect(html).toContain('不明 <strong>40人</strong>');
+ expect(html).not.toMatch(/private_fixture|PRIVATE_QUOTE|PRIVATE_REASON/);
 });
 it('never turns an all-unknown campaign, a zero-match result or an empty cohort into a negative score',()=>{
  const source=prOutcomeFixture().report!;

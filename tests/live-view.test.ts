@@ -5,6 +5,7 @@ import {createElement} from 'react';
 import LiveAnalysis from '../src/components/live-analysis';
 import {interestLabel} from '../src/domain/interest-label';
 import LiveResults from '../src/components/live-results';
+import {matchedAudienceRow} from './fixtures/matched-audience';
 it('never sends individual identifiers, profile text or evidence in client results',()=>{
   const finding={value:'不明',confidence:0,reason:'private detail',evidence:['private quote']};
   const output=liveView({id:'test',checkpoint:{secret:'checkpoint-secret'},report:{audience:{people:[{username:'real-person',status:'analyzed',gender:finding,age:finding,interests:[{...finding,value:'旅行'}]}]}}});
@@ -65,4 +66,17 @@ it('shows AI response gaps separately from profile retrieval and excludes raw re
  const view=liveView({report});expect(view.report?.aiQuality).toEqual({retried:1,incomplete:1,refused:0});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_AI|private_fixture/);
  const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('AIの有効な応答を確認できなかった');
  expect(liveView({report:{...report,aiQuality:{retried:1,incomplete:1,refused:2}}}).report?.aiQuality).toBeUndefined();
+});
+it('joins actual campaign matches to audience features instead of assuming they are interest-tagged people',()=>{
+ const row=matchedAudienceRow(),before=JSON.stringify(row),view=liveView(row),report=view.report!;
+ expect(report.analyzedPeople).toBe(1009);expect(report.interestPeople).toBe(164);expect(report.campaign?.matchedPeople).toBe(41);
+ expect(report.matchedAudience?.analyzedPeople).toBe(41);expect(report.matchedAudience?.interestPeople).toBe(24);expect(report.matchedAudience?.gender).toEqual({女性:1,不明:40});expect(report.gender).toEqual({女性:2,不明:1007});
+ expect(report.matchedAudience?.interestGroups?.reduce((sum,g)=>sum+g.count,0)).toBe(24);
+ expect(report.cohorts?.likes.matchedAudience?.analyzedPeople).toBe(41);expect(report.cohorts?.comments.matchedAudience?.analyzedPeople).toBe(6);expect(report.cohorts?.comments.matchedAudience?.interestPeople).toBe(6);
+ expect(JSON.stringify(view)).not.toMatch(/private_fixture|PRIVATE_QUOTE|PRIVATE_REASON|PRIVATE_DESCRIPTION/);expect(JSON.stringify(row)).toBe(before);
+});
+it('does not invent a matched-person population for legacy assessments or a zero-match result',()=>{
+ const row=matchedAudienceRow();delete (row.report as any).campaignAssessment;expect(liveView(row).report?.matchedAudience).toBeUndefined();
+ const empty=matchedAudienceRow();for(const p of empty.report.campaignAssessment.people)for(const f of p.findings)f.status='unknown';
+ expect(liveView(empty).report?.matchedAudience).toMatchObject({analyzedPeople:0,interestPeople:0,gender:{},age:{}});
 });
