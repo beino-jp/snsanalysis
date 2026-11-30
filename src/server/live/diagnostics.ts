@@ -1,5 +1,8 @@
+import {continuationPreview} from './continuation';
+import {profileStage} from './profile-plan';
 import {failureSnapshot} from './failure';
 import {query} from '../db';
+import {liveLimits} from './budget';
 import {recoverablePreflight} from './recovery-state';
 const list=(value:unknown):any[]=>Array.isArray(value)?value:[];
 const state=(value:unknown)=>['queued','acquiring','profiles','analyzing','completed','manual_check_required','budget_stopped'].includes(String(value))?String(value):'unknown';
@@ -10,24 +13,28 @@ function runSnapshot(run:any,index:number){
 }
 export function diagnosticSnapshot(row:Record<string,any>,operations:Record<string,any>[]){
  const checkpoint=row.checkpoint??{};
+ const analysisFinished=row.report?.source==='server-analysis'&&row.report.analysisFinished===true&&row.report.billingPending===true;
  const runs=list(checkpoint.runs),profiles=list(checkpoint.profileJournal?.runs);
  return {
+  continuation:continuationPreview(row,operations),analysisFinished,billingPending:analysisFinished,
   id:row.id,status:state(row.status),createdAt:row.created_at,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,
   acquireState:['created','ready','completed','manual_check_required'].includes(checkpoint.status)?checkpoint.status:'unknown',
   acquisitionRecords:runs.length,acquisitionRunIds:runs.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
-  targetPeople:Array.isArray(checkpoint.names)?count(checkpoint.names.length):null,savedProfiles:Array.isArray(checkpoint.profileInputs)?count(checkpoint.profileInputs.length):null,
+  targetPeople:Array.isArray(checkpoint.names)?count(checkpoint.names.length):count(checkpoint.completionCounts?.people),savedProfiles:Array.isArray(checkpoint.profileInputs)?count(checkpoint.profileInputs.length):count(checkpoint.completionCounts?.profiles),
   failure:checkpoint.failure?failureSnapshot(checkpoint.failure.stage,checkpoint.failure.reason):null,
   profileRuns:profiles.map(runSnapshot),acquisitionRuns:runs.map(runSnapshot),
   profileRecords:profiles.length,profileRunIds:profiles.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
-  analyzedPeople:list(row.status==='completed'?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
+  analyzedPeople:list(row.status==='completed'||analysisFinished?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){
- const row=(await query('SELECT id,status,created_at,period,ceiling_yen,actual_yen,cost_usd,report,completed_at,checkpoint FROM live_analyses WHERE owner_email=$1 ORDER BY created_at DESC LIMIT 1',[owner.toLowerCase()]))[0];
+ const row=(await query('SELECT id,url,status,created_at,period,ceiling_yen,actual_yen,cost_usd,report,completed_at,checkpoint FROM live_analyses WHERE owner_email=$1 ORDER BY created_at DESC LIMIT 1',[owner.toLowerCase()]))[0];
  if(!row)return null;
  const operations=await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[row.id]);
- return diagnosticSnapshot(row,operations);
+ const snapshot=diagnosticSnapshot(row,operations);
+ if(snapshot.continuation){try{const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0];if(!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>liveLimits().monthly)snapshot.continuation=null;}catch{snapshot.continuation=null;}}
+ return snapshot;
 }

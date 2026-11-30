@@ -1,6 +1,7 @@
 import {redirect} from 'next/navigation';
 import {requireInternalAuth} from '@/server/auth';
 import {latestLiveDiagnostic} from '@/server/live/diagnostics';
+import LiveContinuation from '@/components/live-continuation';
 import LiveRecovery from '@/components/live-recovery';
 export const dynamic='force-dynamic';
 export default async function LiveStatus(){
@@ -23,6 +24,7 @@ export default async function LiveStatus(){
     <dt>判定済み人数</dt><dd>{record.analyzedPeople}人</dd>
     <dt>未確定のAI応答</dt><dd>{record.pendingAiResponse?'あり':'なし'}</dd>
    </dl>
+   {record.analysisFinished&&<p><strong>分析は完了しています。</strong>過去の取得費用が未確認のため、予約枠を保持しています。結果は分析履歴から確認できます。</p>}
    <h3>保存済みの取得状況</h3>
    <p>取得済みの分析対象：{record.targetPeople??'不明'}人 ／ 保存済みプロフィール：{record.savedProfiles??'不明'}人</p>
    {record.failure&&<p>停止した段階：{record.failure.stage} ／ 理由コード：{record.failure.reason}</p>}
@@ -34,11 +36,12 @@ export default async function LiveStatus(){
     <p>外部保存先の削除：{run.cleanup==='deleted'?'確認済み':run.cleanup==='manual_cleanup_required'?'管理者確認が必要':run.cleanup==='pending'?'確認中':'未保存'}</p>
     {run.reason!=='UNCLASSIFIED'&&<p>理由コード：{run.reason}</p>}
    </div>)}
-   <p>古い記録で「未保存」「unknown」の項目は、失敗や0件を意味しません。保存されている情報だけを表示しています。この画面から取得・再開は行いません。</p>
+   <p>古い記録で「未保存」「unknown」の項目は、失敗や0件を意味しません。保存されている情報だけを表示しています。表示と更新だけでは取得・再開は行いません。</p>
    <h3>処理段階の保存状態</h3>
    {record.operations.length?<ul>{record.operations.map(op=><li key={op.stage}>{op.stage}：{op.state}</li>)}</ul>:<p>処理段階の記録はありません。</p>}
    <p>実行の開始を記録してから外部APIを呼ぶ仕組みです。予約枠の解除や処理の再開は、保存状態と外部の実行状況を照合して判断します。</p>
   </section>}
+  {record?.continuation&&<LiveContinuation id={record.id} plan={record.continuation}/>}
   {record?.canRecover&&<LiveRecovery id={record.id}/>}
  </main>;
 }

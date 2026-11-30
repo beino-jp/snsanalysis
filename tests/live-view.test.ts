@@ -46,3 +46,9 @@ it('returns only persisted numeric progress, never checkpoint data, and bounds e
  expect(liveView({...row,processed_people:1021}).progress).toBeUndefined();
  expect(liveView({...row,target_people:1021}).progress).toBeUndefined();
 });
+
+it('exposes persisted profile counts without identities and keeps them separate from AI progress',()=>{
+ const view=liveView({status:'profiles',target_people:1009,profiles_received:40,processed_people:0,checkpoint:{names:['PRIVATE_USER']}});
+ expect(view.profileProgress).toEqual({completed:40,total:1009});expect(view.progress).toEqual({completed:0,total:1009});expect(JSON.stringify(view)).not.toContain('PRIVATE_USER');
+ expect(liveView({status:'profiles',target_people:1009,profiles_received:1010}).profileProgress).toBeUndefined();
+});

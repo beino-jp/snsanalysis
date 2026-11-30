@@ -25,6 +25,7 @@ function aggregate(people:AudiencePerson[]):LiveAggregate{
 }
 export function liveView(row:Record<string,any>){
  const report=row.report;
+ const finishedPending=row.status==='manual_check_required'&&report?.source==='server-analysis'&&report.analysisFinished===true&&report.billingPending===true;
  // Historical results receive the same display rules, without acquisition or AI calls.
  const people:AudiencePerson[]=(report?.audience?.people??[]).map(restrictAudienceInterests);
  let publicReport:LiveReportView|null=null;
@@ -42,7 +43,9 @@ export function liveView(row:Record<string,any>){
  }
  // Only aggregate values leave the server. Never return identities or evidence quotes.
  const target=Number(row.target_people),processed=Number(row.processed_people);
+ const received=Number(row.profiles_received);
+ const profileProgress=row.status==='profiles'&&Number.isInteger(target)&&target>0&&target<=1020&&Number.isInteger(received)&&received>=0&&received<=target?{completed:received,total:target}:undefined;
  const progress=Number.isInteger(target)&&target>0&&target<=1020&&Number.isInteger(processed)&&processed>=0&&processed<=target?{completed:processed,total:target}:undefined;
- return {...progress?{progress}:{},id:row.id,url:row.url,status:row.status,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,costUsd:row.cost_usd,error:row.error,createdAt:row.created_at,report:publicReport};
+ return {...profileProgress?{profileProgress}:{},...progress?{progress}:{},id:row.id,url:row.url,status:finishedPending?'completed':row.status,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,costUsd:row.cost_usd,error:finishedPending?null:row.error,createdAt:row.created_at,report:publicReport};
 }
 export type LiveView=ReturnType<typeof liveView>;

@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {stoppedAudienceFixture} from '../fixtures/continuation';
 import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
@@ -51,8 +52,7 @@ test('client sees only owned aggregates and cannot open admin data or recovery',
  const spoofed=await context.request.get(`/api/live-analyses?owner_email=${peer}&id=${ids[1]}`);
  expect((await spoofed.json()).map((row:{id:string})=>row.id)).toEqual([ids[0]]);
  for(const path of ['/api/validation-reports','/api/jobs','/api/campaigns'])expect((await context.request.get(path)).ok()).toBe(false);
- const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/recover`,{headers:{origin:'https://test.example.test'}});
- expect(recovery.ok()).toBe(false);
+ for(const endpoint of ['recover','continue']){const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/${endpoint}`,{headers:{origin:'https://test.example.test'},data:{review:'0'.repeat(64)}});expect(recovery.ok()).toBe(false);}
  await expect(page.getByRole('link',{name:'録画用デモ'})).toHaveCount(0);
  for(const path of ['/analyze/demo','/admin/mock']){await page.goto(path);await expect(page).toHaveURL(/\/analyze$/);}
  await page.goto('/admin/live-status');await expect(page).toHaveURL(/\/login$/);
@@ -96,4 +96,45 @@ test('admin reads existing profile stop metadata without raw identities or chang
   await page.reload();await expect(page.getByRole('heading',{name:'保存済みの取得状況'})).toBeVisible();
   expect((await db.query('SELECT status,checkpoint,actual_yen,cost_usd FROM live_analyses WHERE id=$1',[ids[2]])).rows).toEqual(before);
  }finally{await db.end();}
+});
+
+test('continuation preview is read only and sends exactly one guarded POST only after the admin clicks',async({page,context,baseURL})=>{
+ const fixture={...stoppedAudienceFixture(),id:randomUUID()},db=database();await db.connect();
+ const previous=(await db.query('SELECT * FROM live_budget_months WHERE period=$1',[fixture.period])).rows[0];
+ try{
+  await db.query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[fixture.period]);
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[fixture.id,'admin-fixture@example.test',randomUUID(),fixture.url,fixture.period,JSON.stringify(fixture.checkpoint)]);
+  for(const [key,state]of [['acquire','completed'],['profiles','started']])await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[fixture.id,key,state]);
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[fixture.id])).rows;
+  const posted:any[]=[];
+  await page.route(`**/api/live-analyses/${fixture.id}/continue`,async route=>{posted.push(route.request().postDataJSON());await route.fulfill({json:{id:fixture.id}});});
+  await page.goto('/admin/live-status');await expect(page.getByRole('heading',{name:'取得済みの対象から続きを処理する'})).toBeVisible();
+  await expect(page.getByText(/保存済みの1,009人が対象です/)).toBeVisible();await expect(page.getByText(/見積もり上限：2,953円/)).toBeVisible();
+  await page.locator('.live-page > .panel').last().screenshot({path:'test-results/continuation-review-1440.png'});
+  expect(posted).toHaveLength(0);await page.reload();expect(posted).toHaveLength(0);
+  const foreign=await context.request.post(`/api/live-analyses/${fixture.id}/continue`,{headers:{origin:'https://foreign.example.test'},data:{review:'a'.repeat(64)}});expect(foreign.ok()).toBe(false);
+  expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[fixture.id])).rows).toEqual(before);
+  await page.getByRole('button',{name:'取得済みの対象から分析を続ける',exact:true}).click();
+  await expect(page).toHaveURL(/\/analyze\/history$/);expect(posted).toHaveLength(1);expect(posted[0]).toEqual({review:expect.stringMatching(/^[a-f0-9]{64}$/)});
+  expect((await db.query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[fixture.period])).rows[0]).toEqual({spent_yen:20,reserved_yen:3000});
+ }finally{
+  await db.query('DELETE FROM live_analyses WHERE id=$1',[fixture.id]);
+  if(previous)await db.query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[fixture.period,previous.spent_yen,previous.reserved_yen]);else await db.query('DELETE FROM live_budget_months WHERE period=$1',[fixture.period]);await db.end();
+ }
+});
+
+test('verified results remain visible to the owner while an unknown earlier fee keeps its reservation',async({page,context,baseURL})=>{
+ const id=randomUUID(),db=database();await db.connect();
+ const report={source:'server-analysis',analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:1.3,knownCostUsd:0.05,displayedLikes:100,displayedComments:20,commentRecords:1,uniqueCommenters:1,audience:{people:[{username:'PRIVATE_PENDING_PERSON',status:'insufficient',gender:{value:'不明',confidence:0,reason:'',evidence:[]},age:{value:'不明',confidence:0,reason:'',evidence:[]},interests:[],description:''}]}};
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,report,error,completed_at) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6,'費用の確認中',now())",[id,'admin-fixture@example.test',randomUUID(),'https://www.instagram.com/p/PENDING_FIXTURE_ONLY/',period,JSON.stringify(report)]);
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  const before=(await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows;
+  await page.goto('/analyze/history');await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('分析完了');await expect(page.getByRole('heading',{name:'性別・年代',exact:true})).toBeVisible();
+  const response=await context.request.get('/api/live-analyses');const row=(await response.json()).find((row:any)=>row.id===id);expect(row.status).toBe('completed');expect(row.actualYen).toBeNull();expect(JSON.stringify(row)).not.toMatch(/PRIVATE_PENDING_PERSON|unconfirmedCostCeiling|knownCostUsd/);
+  await page.reload();await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
+  expect((await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
 });
