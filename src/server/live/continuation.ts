@@ -5,10 +5,12 @@ import {validateEngagementAcquisition} from '../../domain/engagement-report';
 import {campaignPlan,campaignBrief} from '../../domain/live-campaign';
 import {profileBatchCount,profileBatchCap,RECOVERY_AI_INPUT_TOKENS} from './profile-plan';
 import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
+import {profileReadbackPlan} from './profile-readback';
 import type {RecoveryWorkflow} from './recovery';
 const period=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
 function canonical(value:any):any{if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>[key,canonical(item)]));return value;}
 export function continuationPlan(row:Record<string,any>,operations:Record<string,any>[]){
+ if(row.checkpoint?.executionVersion===2)return profileReadbackPlan(row,operations);
  const cp=row.checkpoint;
  if(row.status!=='manual_check_required'||row.period!==period()||row.ceiling_yen!==3000||row.actual_yen!==null||row.cost_usd!==null||row.report!==null||row.completed_at!==null||!cp||cp.scopeMode!=='available_likes'||cp.executionVersion===2||cp.profileContinuation||cp.recovery||cp.previousProfileRuns||cp.pendingResponse)throw Error('CONTINUATION_UNAVAILABLE');
  if(cp.status!=='completed'||!Array.isArray(cp.profileInputs)||cp.profileInputs.length||!Array.isArray(cp.audience?.people)||cp.audience.people.length||!Number.isFinite(cp.aiCostUsd)||cp.aiCostUsd<0||cp.aiCostUsd>0.00576)throw Error('CONTINUATION_UNAVAILABLE');
@@ -27,31 +29,36 @@ export function continuationPlan(row:Record<string,any>,operations:Record<string
  const estimate=Math.ceil((acquisition.costUsd+cp.aiCostUsd+priorKnownCostUsd+unconfirmedCostCeilingUsd+profileBatchCap(people)+people*(RECOVERY_AI_INPUT_TOKENS*0.4+EXPANDED_AI_OUTPUT_TOKENS*1.6)/1e6)*300);
  if(estimate>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');
  const review=createHash('sha256').update(JSON.stringify(canonical({reviewVersion:1,id:row.id,url:row.url,ceilingYen:row.ceiling_yen,estimatedYen:estimate,period:row.period,checkpoint:cp,operations:operations.map(op=>({key:op.key,state:op.state})).sort((a,b)=>a.key.localeCompare(b.key))}))).digest('hex');
- return {people,batches:profileBatchCount(people),estimatedYen:estimate,ceilingYen:row.ceiling_yen,unconfirmedCostCeilingUsd,priorKnownCostUsd,review};
+ return {kind:'initial' as const,people,batches:profileBatchCount(people),estimatedYen:estimate,ceilingYen:row.ceiling_yen,unconfirmedCostCeilingUsd,priorKnownCostUsd,review};
 }
 export function continuationPreview(row:Record<string,any>,operations:Record<string,any>[]){try{return continuationPlan(row,operations);}catch{return null;}}
 export async function continueLiveAcquisition(owner:string,id:string,review:string,binding:RecoveryWorkflow){
  const {monthly}=liveLimits(),email=owner.toLowerCase();
  const row=(await query('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2',[id,email]))[0];
- if(!row||continuationPlan(row,await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id])).review!==review)throw Error('CONTINUATION_UNAVAILABLE');
- const workflowStatus=await(await binding.get(`live-${id}`)).status();
+ if(!row)throw Error('CONTINUATION_UNAVAILABLE');
+ const preview=continuationPlan(row,await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id]));
+ if(preview.review!==review)throw Error('CONTINUATION_UNAVAILABLE');
+ const workflowStatus=await(await binding.get(preview.kind==='readback'?row.checkpoint.profileContinuation.workflowId:`live-${id}`)).status();
  if(!['errored','terminated'].includes(workflowStatus.status))throw Error('RECOVERY_WORKFLOW_NOT_STOPPED');
- const workflowId=`live-profile-continuation-${id}`;
+ const workflowId=preview.kind==='readback'?`live-profile-repair-${id}`:`live-profile-continuation-${id}`;
  await transaction(async q=>{
   const ledger=(await q('SELECT * FROM live_budget_months WHERE period=$1 FOR UPDATE',[row.period]))[0];
   const locked=(await q('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2 FOR UPDATE',[id,email]))[0];
   const ops=await q('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key FOR UPDATE',[id]);
   const plan=continuationPlan(locked,ops);
   if(plan.review!==review||!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>monthly)throw Error('CONTINUATION_UNAVAILABLE');
-  const cp={...locked.checkpoint,executionVersion:2,previousProfileRuns:locked.checkpoint.profileJournal.runs,profileContinuation:{workflowId,review,unconfirmedCostCeilingUsd:plan.unconfirmedCostCeilingUsd,priorKnownCostUsd:plan.priorKnownCostUsd,estimatedYen:plan.estimatedYen,requestedAt:new Date().toISOString(),dispatch:'requested'}};
-  delete cp.profileJournal;delete cp.profileInputs;delete cp.failure;
+  const cp=plan.kind==='readback'?{...locked.checkpoint,profileRepair:{batch:plan.batch,workflowId,review,dispatch:'requested'}}:{...locked.checkpoint,executionVersion:2,previousProfileRuns:locked.checkpoint.profileJournal.runs,profileContinuation:{workflowId,review,unconfirmedCostCeilingUsd:plan.unconfirmedCostCeilingUsd,priorKnownCostUsd:plan.priorKnownCostUsd,estimatedYen:plan.estimatedYen,requestedAt:new Date().toISOString(),dispatch:'requested'}};
+  if(plan.kind==='initial'){delete cp.profileJournal;delete cp.profileInputs;}
+  delete cp.failure;
   await q("UPDATE live_analyses SET status='queued',error=NULL,checkpoint=$2 WHERE id=$1",[id,JSON.stringify(cp)]);
  });
  try{await binding.create({id:workflowId,params:{id}});}
  catch{
-  await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{profileContinuation,dispatch}',to_jsonb('unknown'::text)) WHERE id=$1 AND checkpoint->'profileContinuation'->>'workflowId'=$2",[id,workflowId]);
+  const key=preview.kind==='readback'?'profileRepair':'profileContinuation';
+  await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,ARRAY[$3,'dispatch'],to_jsonb('unknown'::text)) WHERE id=$1 AND checkpoint->$3->>'workflowId'=$2",[id,workflowId,key]);
   throw Error('RECOVERY_DISPATCH_UNCONFIRMED');
  }
- await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{profileContinuation,dispatch}',to_jsonb('confirmed'::text)) WHERE id=$1 AND checkpoint->'profileContinuation'->>'workflowId'=$2",[id,workflowId]);
+ const key=preview.kind==='readback'?'profileRepair':'profileContinuation';
+ await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,ARRAY[$3,'dispatch'],to_jsonb('confirmed'::text)) WHERE id=$1 AND checkpoint->$3->>'workflowId'=$2",[id,workflowId,key]);
  return {id};
 }

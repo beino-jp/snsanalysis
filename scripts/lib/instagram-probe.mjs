@@ -252,6 +252,10 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         entry.status = "start_unknown";
         journal.status = "manual_check_required";
         await save();
+      } else if(step.key==='profiles'&&entry.phase==='saving'&&entry.status!=='verified'){
+        // A failed local commit must not delete the only copy of its input.
+        // Keep this completed run for one guarded readback, never another start.
+        entry.cleanup='retained_for_recovery';journal.status='manual_check_required';await save();
       } else {
         entry.cleanup = "pending";
         await save();

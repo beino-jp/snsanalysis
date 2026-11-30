@@ -1,13 +1,15 @@
 import {afterAll,afterEach,describe,expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {query,db} from '../src/server/db';
-const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn()}));
+const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn(),client:null as any}));
 vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:external.probe}));
+vi.mock('../src/server/live/apify-client',()=>({liveApifyClient:()=>external.client}));
 vi.mock('openai',()=>({default:class{chat={completions:{create:external.ai}};}}));
 import {reserveLive} from '../src/server/live/budget';
 import {runLiveStage,stopLive} from '../src/server/live/pipeline';
 import {liveView} from '../src/server/live/view';
 import {ICE_CAMPAIGN_BRIEF} from '../src/domain/live-campaign';
+import {stoppedReadbackFixture} from './fixtures/profile-readback';
 import {stoppedAudienceFixture,stoppedOperations} from './fixtures/continuation';
 import {continuationPlan,continueLiveAcquisition} from '../src/server/live/continuation';
 function fakeServices(batchSizes:number[],profilesOnly=false){
@@ -56,17 +58,20 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    if(previous)await query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[period,previous.spent_yen,previous.reserved_yen]);else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   }
  },120000);
- it('continues 1009 previously acquired identities without reacquisition and publishes verified results while retaining the uncertain charge reservation',async()=>{
+ it.each(['initial','readback'])('continues 1009 previously acquired identities through %s without reacquisition and retains the uncertain charge reservation',async mode=>{
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
   external.probe.mockClear();external.ai.mockClear();
-  const row={...stoppedAudienceFixture(),id:randomUUID(),owner_email:`continue-pipeline-${randomUUID()}@example.test`},batchSizes:number[]=[];
+  const stopped=stoppedReadbackFixture(),row:any={...(mode==='readback'?stopped.row:stoppedAudienceFixture()),id:randomUUID(),owner_email:`continue-pipeline-${randomUUID()}@example.test`},batchSizes:number[]=[],ops=mode==='readback'?stopped.operations:stoppedOperations;
+  if(mode==='readback')row.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${row.id}`;
+  const read=vi.fn(async()=>({total:19,items:row.checkpoint.names.slice(40,59).map((username:string)=>({username,private:true}))})),deleted=vi.fn(async()=>{});
+  external.client={run:(id:string)=>({get:async()=>({id,status:'SUCCEEDED',usageTotalUsd:0.0494,pricingInfo:{pricingModel:'PAY_PER_EVENT'},defaultDatasetId:'fixture-only-dataset'}),delete:deleted}),dataset:()=>({listItems:read,delete:deleted})};
   const previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
   await query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[row.period]);
   await query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[row.id,row.owner_email,randomUUID(),row.url,row.period,JSON.stringify(row.checkpoint)]);
-  for(const op of stoppedOperations)await query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[row.id,op.key,op.state]);
+  for(const op of ops)await query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[row.id,op.key,op.state]);
   fakeServices(batchSizes,true);
   try{
-   const plan=continuationPlan(row,stoppedOperations);
+   const plan=continuationPlan(row,ops);
    await continueLiveAcquisition(row.owner_email,row.id,plan.review,{get:async()=>({status:async()=>({status:'errored'})}),create:async()=>({})});
    await runLiveStage(row.id,'acquire');await runLiveStage(row.id,'profile-setup');
    expect(external.probe).not.toHaveBeenCalled();
@@ -76,7 +81,10 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    for(let index=0;index<1009;index++)await runLiveStage(row.id,index);
    await runLiveStage(row.id,'finish');await runLiveStage(row.id,'finish');await runLiveStage(row.id,'acquire');
    const done=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0],view=liveView(done);
-   expect(batchSizes).toEqual([...Array(50).fill(20),9]);expect(external.probe).toHaveBeenCalledTimes(51);expect(external.ai).toHaveBeenCalledTimes(1);
+   expect(batchSizes).toEqual([...Array(mode==='readback'?47:50).fill(20),9]);expect(external.probe).toHaveBeenCalledTimes(mode==='readback'?48:51);
+   expect(read).toHaveBeenCalledTimes(mode==='readback'?1:0);expect(deleted).toHaveBeenCalledTimes(mode==='readback'?2:0);
+   if(mode==='readback')expect((await query("SELECT state FROM live_operations WHERE analysis_id=$1 AND key='profile-batch-2'",[row.id]))[0].state).toBe('completed');
+   expect(external.ai).toHaveBeenCalledTimes(1);
    expect(done.status).toBe('manual_check_required');expect(done.actual_yen).toBeNull();expect(done.cost_usd).toBeNull();expect(done.report.totalCostUsd).toBeUndefined();expect(done.report.knownCostUsd).toBeGreaterThan(0);expect(done.report.unconfirmedCostCeilingUsd).toBe(1.3);
    expect(view.status).toBe('completed');expect(view.error).toBeNull();expect(view.report?.analyzedPeople).toBe(1009);expect(view.report?.gender).toEqual({不明:1008,女性:1});expect(view.report?.engagement).toMatchObject({identifiedLikers:1000,commentPeople:15,bothPeople:6});
    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0]).toEqual({spent_yen:20,reserved_yen:3000});

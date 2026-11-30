@@ -1,4 +1,6 @@
 import {personPrompt,formattedPrompt} from './person-prompt';
+import {profileInputs,publicText} from './profile-text';
+import {readbackProfiles} from './profile-readback';
 import {PROFILE_BATCH_SIZE,RECOVERY_AI_INPUT_TOKENS,profileBatchCount,profileBatchCap,profileStage,type LiveStage} from './profile-plan';
 import { liveApifyClient } from './apify-client';
 import OpenAI from 'openai';
@@ -62,8 +64,21 @@ export async function runLiveStage(id:string,stage:LiveStage){
     return;
   }
   if(typeof stage==='number'&&(!Number.isInteger(stage)||stage<0||stage>=(expanded?MAX_AVAILABLE_PEOPLE:MAX_ENGAGEMENT_PEOPLE)))throw Error('INVALID_ANALYSIS_INDEX');
-  await paidOnce(id,String(stage),async()=>{
+  const restoring=profileBatch!==null&&state.profileRepair?.batch===profileBatch;
+  await paidOnce(id,restoring?`profile-readback-${profileBatch}`:String(stage),async()=>{
     const client=liveApifyClient(process.env.APIFY_TOKEN!);
+    const persistProfiles=async(items:any[])=>{
+      const previous=state.profileInputs;
+      state.profileInputs=[...previous,...profileInputs(items,expanded)];
+      try{await save(id,state);}catch(error){state.profileInputs=previous;throw error;}
+    };
+    const preflightProfileBatch=async(names:string[])=>{
+      if(state.profileContinuation){
+        for(const username of names){const prompt=personPrompt(state,username);if(prompt.texts.length&&promptTokenCeiling(prompt.formatted)>inputTokens)throw Error('AI_INPUT_LIMIT');}
+        state.profilePreflightPeople+=names.length;
+      }
+      state.profileJournal.status='ready';await save(id,state);
+    };
     async function complete(schema:z.ZodType,name:string,system:string,payload:unknown){
       const {messages,response_format}=formattedPrompt(schema,name,system,payload);
       // Expanded jobs count o200k_base locally; legacy jobs retain their UTF-8 bound. Both reserve framing margin.
@@ -100,7 +115,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
           state.postOwner=owner;
           if(engagement&&/^\d{1,40}$/.test(String(items[0]?.ownerId)))state.postOwnerId=String(items[0].ownerId);
         } else if(key==='comments'){
-          state.comments=items.map(c=>({...engagementIdentity(c.ownerUsername??c.owner?.username??null,engagement?String(c.ownerId??c.owner?.id??''):undefined),text:String(c.text).slice(0,4000)}));
+          state.comments=items.map(c=>({...engagementIdentity(c.ownerUsername??c.owner?.username??null,engagement?String(c.ownerId??c.owner?.id??''):undefined),text:publicText(c.text,4000)}));
           if(!engagement)state.names=[...new Set<string>(state.comments.map((c:any)=>c.username).filter((n:any):n is string=>typeof n==='string'&&n!==state.postOwner.toLowerCase()))].slice(0,20);
         } else if(key==='likes'&&engagement){
           state.likers=items.map(row=>engagementIdentity(row.username,row.userId));
@@ -126,6 +141,14 @@ export async function runLiveStage(id:string,stage:LiveStage){
       if(stage==='profiles')state.profileJournal={status:'created',runs:[]};
       if(!Array.isArray(state.profileInputs)||!Array.isArray(state.profileJournal?.runs))throw Error('PROFILE_PROTOCOL_INVALID');
       await save(id,state);
+      if(restoring){
+        const batch=profileBatch!,entry=state.profileJournal.runs[batch],names=state.names.slice(batch*PROFILE_BATCH_SIZE,(batch+1)*PROFILE_BATCH_SIZE);
+        if(state.profileJournal.runs.length!==batch+1||entry?.status!=='SUCCEEDED'||entry.phase!=='saving'||!['retained_for_recovery',undefined].includes(entry.cleanup))throw Error('PROFILE_READBACK_UNAVAILABLE');
+        await readbackProfiles(client,entry,names,persistProfiles,()=>save(id,state));
+        await preflightProfileBatch(names);
+        await query("UPDATE live_operations SET state='completed' WHERE analysis_id=$1 AND key=$2 AND state='started'",[id,stage]);
+        return;
+      }
       const cap=expanded?2.66:state.scopeMode===ENGAGEMENT_SCOPE?0.12:0.1;
       const batches:string[][]=[];
       if(profileBatch!==null){
@@ -135,20 +158,10 @@ export async function runLiveStage(id:string,stage:LiveStage){
       }else for(let start=0;start<state.names.length;start+=expanded?500:40)batches.push(state.names.slice(start,start+(expanded?500:40)));
       const steps=batches.map(usernames=>({key:'profiles',actor:'apify/instagram-profile-scraper',limit:usernames.length,cap:expanded?Math.ceil(usernames.length*0.0026*10000)/10000:cap,input:{usernames,includeAboutSection:false}}));
       await executeProbe(client,{maxChargeUsd:profileBatch!==null?profileBatchCap(batches[0].length):cap,conversionCeiling:200,feesMultiplier:1.5,budgetYen:row.ceiling_yen,steps},state.profileJournal,()=>save(id,state),async(_:string,items:any[])=>{
-        for(const p of items){
-          const privateAccount=!!(p.private||p.isPrivate);
-          let remaining=expanded?(privateAccount?0:1500):Infinity;
-          const retain=(text:string)=>{const value=text.slice(0,remaining);remaining-=value.length;return value;};
-          state.profileInputs.push({username:String(p.username).toLowerCase(),private:privateAccount,biography:retain(String(p.biography??'').slice(0,1500)),latestPosts:(p.latestPosts??[]).slice(0,20).map((p:any)=>({caption:retain(String(p.caption??'').slice(0,400)),publishedAt:typeof p.timestamp==='string'&&Number.isFinite(Date.parse(p.timestamp))?new Date(p.timestamp).toISOString():null})).filter((p:any)=>p.caption.length>0)});
-        }
-        await save(id,state);
+        await persistProfiles(items);
       });
       if(profileBatch!==null){
-        if(state.profileContinuation){
-          for(const username of batches[0]){const prompt=personPrompt(state,username);if(prompt.texts.length&&promptTokenCeiling(prompt.formatted)>inputTokens)throw Error('AI_INPUT_LIMIT');}
-          state.profilePreflightPeople+=batches[0].length;
-        }
-        state.profileJournal.status='ready';await save(id,state);
+        await preflightProfileBatch(batches[0]);
       }
     } else {
       if(durableProfiles&&state.profileJournal?.status!=='completed')throw Error('PROFILE_PHASE_INCOMPLETE');

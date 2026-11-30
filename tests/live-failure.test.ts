@@ -7,6 +7,8 @@ it('classifies runtime and provider failures without their response text',()=>{
  expect(liveFailureReason(new TypeError('Protocol "https:" not supported. Expected "http:"'))).toBe('HTTPS_TRANSPORT_UNSUPPORTED');
  expect(liveFailureReason({statusCode:401,message:'private-provider-body'})).toBe('PROVIDER_HTTP_401');
  expect(liveFailureReason({code:'private-token',message:'private-database-url'})).toBe('UNCLASSIFIED');
+ for(const code of ['22P02','22P05'])expect(liveFailureReason({code,message:'private-profile-text'})).toBe('DATABASE_TEXT_INVALID');
+ expect(failureSnapshot('profile-batch-2','DATABASE_TEXT_INVALID')).toEqual({stage:'profile-batch-2',reason:'DATABASE_TEXT_INVALID'});
 });
 it('logs only fixed identifiers and validated stage/id values',()=>{
  const logger=vi.spyOn(console,'error').mockImplementation(()=>{});
