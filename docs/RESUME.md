@@ -608,3 +608,7 @@ PR#19を最終head9e3b6498d6907805ee68b435863a6d83e16a05a8でCI2件成功（53�
 精算でDB checkpointが空になるため、実行方式のbooleanを最初のdurable stepで保存する。完了のDB保存後にWorkflowが再開しても同じstep列をたどり、別方式の工程を始めない。最大1,020人で567 steps。旧契約の新しいWorkflowもAIを2人ずつのstepにまとめるが、1人ごとのpaid intentと取得範囲/順序は変更しない。架空のdurable cacheを使い、精算後にDB上の方式が変わっても追加の処理/DB読込なしで同じ結果になることを検証する。
 
 対象の4テスト、型検査、Cloudflareビルドと明示wrangler.jsonのdry-runが成功。追加の実API取得・続行は実行していない。
+
+PR#20 https://github.com/beino-jp/snsanalysis/pull/20 を最終headc5a1ee3aafb032914f7e06f90de93e089376e701でCI2件成功（53ファイル/207テスト）後に統合。mainf277707f1541d84cefba89d066cafcc0bbc53334のtree一致とWorkers Builds成功を確認（Build 981b7b4f-7e5e-4c08-97c9-7c8ea13c1db9、Version 4852b5b6-ef09-45ad-be6b-16d9b61e1d26）。mainの重複CIは配置確認時点では実行中。ローカルのfixture Worker/DBは停止済み。
+
+次の本人操作：ログイン済みの https://test.beino-insight.com/admin/live-status を再読み込みし、「取得済みの対象から分析を続ける」を1回押す。本人の認証済みブラウザはこの作業環境から操作できないため、こちらでは実際の続行を始めていない。新規分析の登録、SQLの再実行、料金画面の追加操作は不要。実際の拡張分析の完走・属性の判定可能率・未確定費用の最終照合は未確認。先方招待・本番環境の作成は引き続き保留。
