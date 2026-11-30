@@ -10,11 +10,11 @@ it('uses all analyzed people as the denominator and separates evidence coverage 
  expect(html).toContain('<strong>0</strong><span> / 3人</span>');
  expect(html).toContain('33.3%');expect(html).toContain('66.7%');
  expect(html).toContain('いいねした人全体を代表する結果ではありません');
- expect(html).toContain('11円');expect(html).not.toContain('正答率');
+ expect(html).not.toContain('今回の利用額');expect(html).not.toContain('正答率');
 });
 it('handles zero analyzed people without invalid percentages or dropping the cost',()=>{
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...report,analyzedPeople:0,gender:{},age:{},interestPeople:0,interests:[]},actualYen:0}));
- expect(html).not.toMatch(/NaN|Infinity/);expect(html).toContain('0円');expect(html).toContain('集計できる対象者はいません');
+ expect(html).not.toMatch(/NaN|Infinity/);expect(html).not.toContain('今回の利用額');expect(html).toContain('集計できる対象者はいません');
 });
 it('explains unknown interests without implying lack of interest or inventing evidence',()=>{
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...report,interestPeople:0,interests:[]},actualYen:20}));

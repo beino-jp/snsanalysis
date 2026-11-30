@@ -2,8 +2,8 @@ import {Check,Loader2,AlertCircle} from 'lucide-react';
 export const analysisStages=[
  {status:'queued',label:'準備中',short:'受付',description:'分析を受け付けました。取得の準備をしています。'},
  {status:'acquiring',label:'投稿・反応ユーザーを取得中',short:'反応の取得',description:'投稿と、今回の対象範囲で取得できる反応ユーザーを確認しています。'},
- {status:'profiles',label:'公開プロフィールを確認中',short:'公開情報の確認',description:'コメントした人の公開プロフィールを確認しています。'},
- {status:'analyzing',label:'属性・関心を分析中',short:'分析',description:'公開記述をもとに、根拠がある属性や関心を整理しています。'},
+ {status:'profiles',label:'公開プロフィールを確認中',short:'公開情報の確認',description:'いいね・コメントをした人の公開プロフィールを確認しています。'},
+ {status:'analyzing',label:'属性・関心を分析中',short:'分析',description:'公開記述をもとに、属性・関心と広告案件の条件との接点を整理しています。'},
  {status:'completed',label:'分析完了',short:'結果',description:'結果を確認できます。不明や非公開の人も対象人数に含まれます。'},
 ] as const;
 export function statusLabel(status:string){return analysisStages.find(s=>s.status===status)?.label??({manual_check_required:'管理者の確認が必要',budget_stopped:'費用の確認が必要'}[status]??'状態を確認中');}

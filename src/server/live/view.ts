@@ -1,11 +1,13 @@
 import {audienceCounts,restrictAudienceInterests,type AudiencePerson} from '../../domain/audience';
+import {aggregateCampaign,savedIceAssessment,type CampaignAssessment} from '../../domain/live-campaign';
 import {interestLabel} from '../../domain/interest-label';
 import {groupInterests,type InterestGroup} from '../../domain/interest-groups';
 export type LiveAggregate={
  analyzedPeople:number;gender:Record<string,number>;age:Record<string,number>;interestPeople:number;
- interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];
+ interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];campaign?:ReturnType<typeof aggregateCampaign>;
 };
 export type LiveReportView=LiveAggregate&{
+ ai?:{provider:'openai';model:'gpt-4.1-mini';calls:number};
  displayedLikes:number;displayedComments:number;commentRecords:number;uniqueCommenters:number;
  engagement?:{likerRecords:number;identifiedLikers:number;unidentifiedLikers:number;commentPeople:number;bothPeople:number;likersStatus:'received'|'empty_or_unavailable'};
  cohorts?:{comments:LiveAggregate;likes:LiveAggregate};
@@ -23,12 +25,15 @@ export function liveView(row:Record<string,any>){
  const people:AudiencePerson[]=(report?.audience?.people??[]).map(restrictAudienceInterests);
  let publicReport:LiveReportView|null=null;
  if(report){
-  publicReport={...aggregate(people),displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  const assessment:CampaignAssessment=report.campaignAssessment??savedIceAssessment(people);
+  const campaign=(subset:AudiencePerson[])=>aggregateCampaign(assessment,new Set(subset.map(p=>p.username)),report.campaignAssessment?'ai':'saved_findings');
+  publicReport={...aggregate(people),campaign:campaign(people),displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  if(report.aiUsage?.provider==='openai'&&report.aiUsage?.model==='gpt-4.1-mini'&&Number.isInteger(report.aiUsage.calls)&&report.aiUsage.calls>=0)publicReport.ai={provider:'openai',model:'gpt-4.1-mini',calls:report.aiUsage.calls};
   if(report.scopeMode==='comments_and_likes'&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){
    const comments=new Set<string>(report.engagements.comments),likes=new Set<string>(report.engagements.likes);
    const commentPeople=people.filter(person=>comments.has(person.username)),likePeople=people.filter(person=>likes.has(person.username));
    publicReport.engagement={likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
-   publicReport.cohorts={comments:aggregate(commentPeople),likes:aggregate(likePeople)};
+   publicReport.cohorts={comments:{...aggregate(commentPeople),campaign:campaign(commentPeople)},likes:{...aggregate(likePeople),campaign:campaign(likePeople)}};
   }
  }
  // Only aggregate values leave the server. Never return identities or evidence quotes.
