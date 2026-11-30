@@ -34,6 +34,20 @@ export default function LiveResults({report,actualYen}:{report:Report;actualYen:
     {([['all','全体（重複を除く）',report.analyzedPeople],['likes','いいねした人',report.cohorts.likes.analyzedPeople],['comments','コメントした人',report.cohorts.comments.analyzedPeople]] as const).map(([key,label,count])=><button type="button" key={key} aria-pressed={scope===key} onClick={()=>setSelection(key)}>{label}<span>{count}人</span></button>)}
    </div>
   </>:<p className="demo-banner">この結果はコメントした人のみの分析です。いいねした人の一覧は未取得です。投稿全体や、いいねした人全体を代表する結果ではありません。</p>}
+  {data.campaign&&<section className="live-campaign-result" aria-label="案件との接点">
+   <div className="live-result-heading"><h3>今回の案件に届いている？</h3><span className="live-complete-badge">{data.campaign.basis==='ai'?'案件要件に沿った分析':'保存済み結果からの照合'}</span></div>
+   <h4>{data.campaign.matchedPeople>0?'案件との接点がある反応を確認':'案件との接点を判断する材料が不足'}</h4>
+   <p>{data.campaign.matchedPeople>0?<><strong>{data.campaign.matchedPeople}人 / {total}人</strong> に、案件の条件のいずれかに合う公開記述がありました。</>:<>今回の取得範囲では、案件の条件に合う公開記述を確認できませんでした。</>}</p>
+   <p className="form-hint">条件に合う情報がない人を「関心がない」とは判断しません。反応した一部の人の情報だけでは、広告全体の成功・失敗、実際の来場・購買は判定できません。</p>
+   <div className="live-campaign-criteria">{data.campaign.criteria.map(c=><section key={c.id} aria-label={c.label}>
+    <h4>{c.label}</h4><p className="form-hint">{c.requirement}</p>
+    <dl><div><dt>条件に合う根拠あり</dt><dd>{c.matched}人 <small>{ratio(c.matched,total)}</small></dd></div><div><dt>明示的に条件と異なる</dt><dd>{c.notMatched}人</dd></div><div><dt>判断できない</dt><dd>{c.unknown}人</dd></div></dl>
+   </section>)}</div>
+   <p className="form-hint">複数条件に合う人も、上の人数では1人として数えます。分母は選択中の対象{total}人です。</p>
+   {data.campaign.basis==='saved_findings'&&<p className="demo-banner">この分析は案件別の判定を追加する前に開始されたものです。保存済みの関心判定だけを今回のアイススケート要件と照合しています。日付付きの滑走体験など、保存されていない情報は不明です。再取得・AIの再実行は行いません。</p>}
+   <details><summary>分析に使った案件の要件</summary><p>{data.campaign.brief}</p></details>
+  </section>}
+  {report.ai&&<p className="form-hint">{report.ai.calls>0?`AI分析：OpenAI / ${report.ai.model}。公開情報のない人にはAI判定を行いません。`:'公開情報のある本文がなかったため、この分析ではOpenAIによる判定を行っていません。'}</p>}
   <dl className="live-summary-grid">
    <div><dt>分析対象</dt><dd>{total}<span>人</span></dd></div>
    <div><dt>非公開アカウント</dt><dd>{data.privatePeople}<span>人</span></dd></div>
@@ -67,6 +81,6 @@ export default function LiveResults({report,actualYen}:{report:Report;actualYen:
    </dl>
    <p className="form-hint">{report.engagement?'コメント最大20件・いいね最大20人・プロフィール最大40人。返信は対象外です。':'この保存済み結果はコメント最大20件・プロフィール最大20人の範囲です。返信と、いいねした人の一覧は含みません。'} 取得数はサービス側の制限などで少なくなる場合があります。</p>
   </details>
-  <div className="live-result-cost"><span>今回の利用額（円換算目安）</span><strong>{actualYen===null?'確認中':`${actualYen}円`}</strong><p className="form-hint">各サービスの実際の請求額とは異なる場合があります。</p></div>
+
  </section>;
 }

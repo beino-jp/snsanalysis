@@ -1,11 +1,12 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link2,History,ArrowRight,RefreshCw,CheckCircle2,Users,Clock3} from 'lucide-react';
+import {ICE_CAMPAIGN_BRIEF} from '../domain/live-campaign';
 import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
-type Quote={scopeMode?:'comments'|'comments_and_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
+type Quote={estimatedYen:number;estimateLimitYen:number;scopeMode?:'comments'|'comments_and_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
  if(response.status===401){location.href='/login';throw Error('ログインし直してください。');}
@@ -14,10 +15,10 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise
 }
 const activeStatuses=new Set(['queued','acquiring','profiles','analyzing']);
 export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolean;historyOnly?:boolean}){
- const [url,setUrl]=useState(''),[quote,setQuote]=useState<Quote|null>(null),[confirmed,setConfirmed]=useState(false);
+ const [url,setUrl]=useState(''),[brief,setBrief]=useState(ICE_CAMPAIGN_BRIEF);
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
  const [loading,setLoading]=useState(true),[historyError,setHistoryError]=useState(''),[startUncertain,setStartUncertain]=useState(false);
- const key=useRef<string|null>(null),history=useRef<HTMLElement>(null),quotePanel=useRef<HTMLElement>(null);
+ const key=useRef<string|null>(null),history=useRef<HTMLElement>(null),starting=useRef(false);
  const mounted=useRef(false),loadingHistory=useRef(false),loadSequence=useRef(0),controller=useRef<AbortController|null>(null);
  const load=useCallback(async(force=false)=>{
   if(loadingHistory.current&&!force)return;
@@ -39,30 +40,27 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   return()=>{mounted.current=false;clearInterval(timer);controller.current?.abort();loadingHistory.current=false;loadSequence.current++;};
  },[load]);
  const current=rows.find(row=>row.id===selected)??rows[0];
- useEffect(()=>{if(quote)quotePanel.current?.scrollIntoView({behavior:'smooth',block:'nearest'});},[quote]);
- async function estimate(event:React.FormEvent){
-  event.preventDefault();if(busy||startUncertain)return;setBusy(true);setError('');setQuote(null);setConfirmed(false);
+ async function start(event:React.FormEvent){
+  event.preventDefault();if(starting.current||startUncertain)return;
+  starting.current=true;setBusy(true);setError('');let submitted=false;
   try{
-   setQuote(await request<Quote>('/api/live-analyses/quote',{url}));
-   key.current=crypto.randomUUID();
-  }catch(e){setError((e as Error).message);}finally{setBusy(false);}
- }
- async function start(){
-  if(!quote||quote.canStart===false||!confirmed||busy)return;
-  setBusy(true);setError('');
-  try{
-    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,confirmed:true,scopeMode:quote.scopeMode});
-    setSelected(result.id);
-    setRows(previous=>previous.some(row=>row.id===result.id)?previous:[{id:result.id,url:quote.url,status:'queued',createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null},...previous]);
-    await load(true);
-   setQuote(null);setConfirmed(false);
-   requestAnimationFrame(()=>history.current?.scrollIntoView({behavior:'smooth',block:'start'}));
-  }catch{
-   // An uncertain paid start must only be reconciled with GET, never invited to submit again.
-   setQuote(null);setConfirmed(false);setStartUncertain(true);
-   setError('開始の受付を確認できませんでした。新しく分析を始めず、「状態を更新」で履歴を確認してください。履歴に見つからない場合は管理者へお伝えください。');
+   const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
+   if(!Number.isFinite(quote.estimatedYen)||quote.estimatedYen<0)throw Error('分析に必要な設定を確認できませんでした。時間をおいてお試しください。');
+   if(quote.estimatedYen>3000)throw Error('推定費用が3,000円を超えるため、この分析は開始できません。');
+   if(quote.canStart===false)throw Error('現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
+   key.current=crypto.randomUUID();submitted=true;
+   const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
+   setSelected(result.id);
+   setRows(previous=>previous.some(row=>row.id===result.id)?previous:[{id:result.id,url:quote.url,status:'queued',createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null},...previous]);
    await load(true);
-  }finally{setBusy(false);}
+   requestAnimationFrame(()=>history.current?.scrollIntoView({behavior:'smooth',block:'start'}));
+  }catch(e){
+   if(submitted){
+    setStartUncertain(true);
+    setError('開始の受付を確認できませんでした。新しく分析を始めず、「状態を更新」で履歴を確認してください。履歴に見つからない場合は管理者へお伝えください。');
+    await load(true);
+   }else setError((e as Error).message);
+  }finally{setBusy(false);starting.current=false;}
  }
  const completed=rows.filter(row=>row.status==='completed');
  return <AnalysisShell historyOnly={historyOnly}>
@@ -75,17 +73,15 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
    </div>
    {!historyOnly&&!enabled&&<p className="demo-banner">実データ分析は準備中です。利用設定が完了すると、この画面から開始できます。保存済みの結果は確認できます。</p>}
    {!historyOnly&&<section className="panel live-card analysis-input-card">
-    <div className="analysis-section-heading"><span className="analysis-step-number">1</span><div><h2>投稿URLを入力</h2><p>調べたい公開投稿を1つ登録してください。</p></div><span className="analysis-section-tag">Instagram</span></div>
-    <form onSubmit={estimate}><label htmlFor="live-url">Instagramの公開投稿URL</label><div className="analysis-url-field"><Link2 size={19}/><input id="live-url" type="url" disabled={busy||startUncertain} required maxLength={500} value={url} placeholder="https://www.instagram.com/p/…/" onChange={event=>{setUrl(event.target.value);setQuote(null);setConfirmed(false);setError('');}}/></div><button className="btn primary" disabled={!enabled||busy||startUncertain||!url.trim()}>{busy?'確認しています…':'対象と費用を確認する'}<ArrowRight size={18}/></button></form>
-    <p className="form-hint">プロフィールURLではなく、分析したい投稿のURLを貼り付けてください。</p>
-   </section>}
-   {quote&&<section ref={quotePanel} className="panel live-card analysis-quote" aria-label="実行前の確認">
-    <div className="analysis-section-heading"><span className="analysis-step-number">2</span><div><h2>対象と費用を確認</h2><p>開始前に、取得する範囲をご確認ください。</p></div></div>
-    <p className="live-url">{quote.url}</p><p>{quote.scope}</p><p className="form-hint">{quote.note}</p>
-    <div className="analysis-cost-limit"><span>今回の費用上限：{quote.ceilingYen}円</span><small>余裕を持った円換算の管理枠です。最終請求額は各サービスの請求画面で確認します。</small></div>
-    {quote.canStart===false&&<p className="error" role="alert">今月の利用枠が不足しているため、この分析は開始できません。管理者へ利用枠の確認を依頼してください。保存済みの結果は引き続き確認できます。</p>}
-    <label className="live-confirm"><input type="checkbox" disabled={quote.canStart===false||busy} checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/>対象範囲と費用上限を確認しました</label>
-    <button className="btn primary" type="button" disabled={quote.canStart===false||!confirmed||busy} onClick={()=>void start()}>{busy?'開始を確認しています…':'この内容で分析を始める'}<ArrowRight size={18}/></button>
+    <div className="analysis-section-heading"><span className="analysis-step-number"><Link2 size={20}/></span><div><h2>投稿と案件を登録</h2><p>投稿URLと広告案件の要件から、反応した人との接点を調べます。</p></div><span className="analysis-section-tag">Instagram</span></div>
+    <form onSubmit={start}>
+     <label htmlFor="live-url">Instagramの公開投稿URL</label><div className="analysis-url-field"><Link2 size={19}/><input id="live-url" type="url" disabled={busy||startUncertain} required maxLength={500} value={url} placeholder="https://www.instagram.com/p/…/" onChange={event=>{setUrl(event.target.value);setError('');}}/></div>
+     <p className="form-hint">プロフィールURLではなく、分析したい投稿のURLを貼り付けてください。</p>
+     <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={10} maxLength={1500} required disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="案件の目的、届けたい人、商品・体験の特徴などを文章で入力してください。"/>
+     <p className="form-hint">今回のアイススケート案件の要件を入力済みです。別の案件では、この文章を変更してください。</p>
+     <p className="analysis-scope-note">いいね最大20人・コメント最大20件から、重複と投稿者本人を除いた最大40人を分析します。公開記述がなければ不明とし、取得できた一部の人について結果を表示します。</p>
+     <button className="btn primary" disabled={!enabled||busy||startUncertain||!url.trim()||brief.trim().length<10}>{busy?'分析を受け付けています…':'この案件で分析する'}<ArrowRight size={18}/></button>
+    </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
    </section>}
    {error&&<p className="error" role="alert">{error}</p>}

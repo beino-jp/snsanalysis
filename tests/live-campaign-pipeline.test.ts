@@ -1,0 +1,60 @@
+import {afterAll,afterEach,describe,expect,it,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import {query,db} from '../src/server/db';
+const calls=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn()}));
+vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:calls.probe}));
+vi.mock('openai',()=>({default:class{chat={completions:{create:calls.ai}};}}));
+import {reserveLive} from '../src/server/live/budget';
+import {runLiveStage} from '../src/server/live/pipeline';
+import {liveView} from '../src/server/live/view';
+import {ICE_CAMPAIGN_BRIEF} from '../src/domain/live-campaign';
+afterEach(()=>vi.unstubAllEnvs());
+describe.skipIf(process.env.RUN_DB_TESTS!=='true')('campaign pipeline with fake external services only',()=>{
+ it.each(['preset','custom'])('persists %s requirements, grounds source quotes, skips private accounts and never replays paid calls',async mode=>{
+  for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'6000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
+  calls.probe.mockReset();calls.ai.mockReset();
+  const owner=`campaign-${randomUUID()}@example.test`,url='https://www.instagram.com/p/FIXTURE_ONLY/',requestKey=randomUUID(),brief=mode==='preset'?ICE_CAMPAIGN_BRIEF:'旅行商品の広告。旅行好きに投稿が届いたかを確認したい。';
+  const period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
+  const previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[period]))[0];
+  const {id}=await reserveLive(owner,{url,requestKey,campaignBrief:brief,scopeMode:'comments_and_likes'});
+  const plan={criteria:[{id:'c1',label:'旅行への関心',requirement:'旅行を趣味とする公開記述',kind:'interest',withinDays:null}]};
+  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
+  const content=(value:unknown)=>({usage:{prompt_tokens:100,completion_tokens:200},choices:[{finish_reason:'stop',message:{content:JSON.stringify(value)}}]});
+  calls.ai.mockImplementation(async request=>{
+   expect(request.store).toBe(false);expect(request.max_completion_tokens).toBe(2400);
+   if(request.response_format.json_schema.name==='campaign_plan')return content(plan);
+   const payload=JSON.parse(request.messages[1].content);
+   expect(payload.sources).not.toEqual(expect.arrayContaining([expect.objectContaining({text:'PRIVATE_TEXT'})]));
+   return content({person:{username:'public_fixture',status:'analyzed',gender:unknown,age:unknown,description:'',interests:[{value:'アイススケート',confidence:0.8,reason:'本人記述',evidence:['アイススケートが好き']}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:'match',evidence:[{sourceIndex:mode==='preset'?0:1,quote:mode==='preset'?'アイススケートが好き':'旅行が好き'}]}))});
+  });
+  calls.probe.mockImplementation(async(_client,plan,journal,save,onItems)=>{
+   for(const step of plan.steps){
+    const key=step.key;let items:any[],summary:any;
+    if(key==='post'){items=[{ownerUsername:'owner_fixture',ownerId:'1'}];summary={postRecords:1,displayedLikes:100,displayedComments:10};}
+    else if(key==='comments'){items=[{ownerUsername:'public_fixture',text:'fixture'}];summary={commentRecords:1,uniqueCommenters:1};}
+    else if(key==='likes'){items=[{username:'private_fixture',userId:'2'}];summary={likerRecords:1};}
+    else{items=[{username:'public_fixture',biography:'アイススケートが好き',latestPosts:[{caption:'旅行が好き',timestamp:'2026-01-01T00:00:00Z'}]},{username:'private_fixture',private:true,biography:'PRIVATE_TEXT'}];summary={};}
+    await onItems(key,items);journal.runs.push({key,actor:step.actor,status:'verified',cleanup:'deleted',costUsd:0.001,summary});await save();
+   }
+   journal.status='completed';await save();
+  });
+  try{
+   await expect(reserveLive(owner,{url,requestKey,campaignBrief:brief+'別の条件',scopeMode:'comments_and_likes'})).rejects.toThrow('REQUEST_KEY_CONFLICT');
+   await runLiveStage(id,'acquire');await runLiveStage(id,'acquire');await runLiveStage(id,'profiles');
+   for(let i=0;i<40;i++)await runLiveStage(id,i);
+   await runLiveStage(id,'finish');await runLiveStage(id,'finish');
+   const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],view=liveView(row);
+   expect(row.status).toBe('completed');expect(row.checkpoint).toEqual({});expect(row.report.campaignAssessment.brief).toBe(brief);
+   expect(calls.ai).toHaveBeenCalledTimes(mode==='preset'?1:2);expect(calls.probe).toHaveBeenCalledTimes(2);
+   expect(view.report?.campaign?.criteria[0]).toMatchObject({matched:1,unknown:1});
+   if(mode==='preset')expect(view.report?.campaign?.criteria[2]).toMatchObject({matched:0,unknown:2});
+   expect(view.report?.ai?.calls).toBe(mode==='preset'?1:2);
+   expect(JSON.stringify(view)).not.toMatch(/public_fixture|PRIVATE_TEXT|sourceIndex|"evidence"/);
+   expect((await reserveLive(owner,{url,requestKey,campaignBrief:brief,scopeMode:'comments_and_likes'})).created).toBe(false);
+  }finally{
+   await query('DELETE FROM live_analyses WHERE id=$1',[id]);
+   if(previous)await query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[period,previous.spent_yen,previous.reserved_yen]);else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
+  }
+ });
+});
+afterAll(()=>db.end());

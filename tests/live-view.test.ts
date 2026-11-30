@@ -11,9 +11,9 @@ it('never sends individual identifiers, profile text or evidence in client resul
   for(const secret of ['real-person','private detail','private quote','checkpoint-secret'])expect(text).not.toContain(secret);
   expect(output.report?.gender).toEqual({'不明':1});expect(output.report?.interests).toEqual([{label:'旅行',count:1}]);
 });
-it('shows preparation state and cost confirmation without enabling paid execution',()=>{
+it('shows preparation state and campaign requirements without enabling paid execution',()=>{
   const html=renderToStaticMarkup(createElement(LiveAnalysis,{enabled:false}));
-  expect(html).toContain('実データ分析は準備中');expect(html).toContain('disabled');expect(html).toContain('対象と費用を確認する');
+  expect(html).toContain('実データ分析は準備中');expect(html).toContain('disabled');expect(html).toContain('この案件で分析する');expect(html).toContain('広告案件の要件');expect(html).not.toContain('checkbox');
 });
 it('filters historical sensitive tags and recomputes people counts without changing stored records or cost',()=>{
  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};

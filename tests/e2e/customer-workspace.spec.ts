@@ -90,15 +90,15 @@ test('history loading and failures are distinct from empty results, with safe re
 test('an uncertain start offers only history reconciliation and never automatically repeats the paid POST',async({page})=>{
  let starts=0;
  await page.route('**/api/live-analyses**',route=>{
-  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:'https://www.instagram.com/p/FIXTURE_ONLY/',ceilingYen:300,scope:'表示例',note:'fixture',canStart:true}});
+  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:'https://www.instagram.com/p/FIXTURE_ONLY/',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,scope:'表示例',note:'fixture',canStart:true}});
   if(route.request().method()==='POST'){starts++;return route.abort();}
   return route.fulfill({json:[]});
  });
  await page.goto('/analyze');await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
- await page.getByRole('button',{name:'対象と費用を確認する'}).click();await page.getByRole('checkbox').check();await page.getByRole('button',{name:'この内容で分析を始める'}).click();
+ await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
- await expect(page.getByRole('button',{name:'この内容で分析を始める'})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'対象と費用を確認する'})).toBeDisabled();
+ await expect(page.getByRole('checkbox')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
  await page.getByRole('button',{name:'状態を更新'}).click();expect(starts).toBe(1);
 });
 test('engagement cohorts and interest groups use distinct people and reset when a different report is selected',async({page})=>{

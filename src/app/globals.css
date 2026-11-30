@@ -3866,3 +3866,26 @@ label input,
  .live-audience-filters button { font-size:11px; padding:10px; }
  .live-interest-coverage p { font-size:13px; }
 }
+
+/* Campaign requirements and evidence-first outcome */
+.analysis-input-card textarea{width:100%;box-sizing:border-box;border:1px solid var(--border,#dce4ef);border-radius:12px;padding:16px;font:inherit;color:inherit;background:white;line-height:1.7;resize:vertical;margin:10px 0 0}
+.analysis-input-card textarea:focus{outline:2px solid #4b68e8;outline-offset:2px}
+.analysis-scope-note{padding:16px;background:#f3f6fb;border-radius:12px;line-height:1.7;color:#586e88}
+.live-campaign-result{margin:24px 0;padding:24px;background:#f2f8f7;border:1px solid #c9e4de;border-radius:16px}
+.live-campaign-result>h4{font-size:24px;margin:18px 0 10px;color:#176b60}
+.live-campaign-result>p{line-height:1.8}
+.live-campaign-criteria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0}
+.live-campaign-criteria>section{background:white;border:1px solid #dce8e4;border-radius:12px;padding:20px;min-width:0}
+.live-campaign-criteria h4{font-size:17px;margin:0 0 8px}
+.live-campaign-criteria dl{margin-bottom:0}
+.live-campaign-criteria dl>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+.live-campaign-criteria dt{color:#586e88;font-size:14px}
+.live-campaign-criteria dd{margin:0;font-weight:700;white-space:nowrap}
+.live-campaign-criteria dd small{font-weight:400;color:#586e88}
+.live-campaign-result details{padding-top:14px;border-top:1px solid #c9e4de}
+.live-campaign-result details p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+@media(max-width:700px){.live-campaign-criteria{grid-template-columns:1fr}.live-campaign-result{padding:18px}.live-campaign-result>h4{font-size:20px}}
+.analysis-input-card form{grid-template-columns:minmax(0,1fr);gap:12px}
+.analysis-input-card form>button{justify-self:end;min-width:240px}
+.analysis-input-card form>.form-hint{margin:0 0 12px}
+@media(max-width:700px){.analysis-input-card form>button{justify-self:stretch;min-width:0}}
