@@ -535,3 +535,11 @@ PR#15 https://github.com/beino-jp/snsanalysis/pull/15 を作成・添付。最�
 
 
 ローカルPostgreSQLを含む167テスト成功。案件の既定/自由入力、AI整理の一度だけの実行、引用・投稿日と365日の照合、非公開/材料不足、不明と不適合の区別、所有者別/反応別の集計、保存済み結果の再分析なしを検証。型チェック・Cloudflareビルド・明示configのWrangler dry-run成功。ローカルworkerd/Chromiumの12ケースでPC/スマホ、要件入力済みの一操作開始、3,000円超/検証枠不足の開始拒否、費用UIなし、所有者/Origin制限、開始受付不明時のPOST一度だけを確認。画面画像でPCの要件欄を一列に整えた後、関連3ブラウザケースも成功。すべて偽の外部応答・専用のローカルDB・実分析bindingのないfixtureで実施し、実OpenAI/Apifyや本人の分析に追加呼び出しは行っていない。
+
+
+PR#16 https://github.com/beino-jp/snsanalysis/pull/16 を作成・添付。最終head fa280aa2435e67b9b289fd9f5ee303ea1deaf84f のCI verify2件がSUCCESSとなり、SHA指定でsquash mergeした。main4c1693cad03c171666c27b358e2623ddd242736cと対象headのツリー一致を確認。続きはorigin/mainからcodex/verify-campaign-assessment。ローカルWorkerとPostgreSQLは停止済み。本人が実行中の追加検証を再送していない。
+
+配置前の公開HTTP読み取りは403/error code1010となり、HTTPクライアントでは検証できなかった。設定や認証を変更しない。以前から選択した操作用Cloud Browserの既存/loginは表示できたが、本人のログイン済みブラウザとは別のため、新しいログインを求めない。配置前のページDOMのスタイルURLは/_next/static/css/5349a2da4fb4718a.css。配置後の公開スタイル更新の確認はこれから。認証済みの実結果や本人の進行中の完了状態を見たとは報告しない。
+
+
+main4c1693cのGitHubチェック「Workers Builds: beino-insight-test」とverifyの両方がsuccessとなったことを確認。既存の操作用Cloud Browserで公開/loginを更新し、ページDOMのスタイルURLが/_next/static/css/5349a2da4fb4718a.cssから、最終ローカルビルドと同じ/_next/static/css/d501b7a25ca3bff0.cssへ変わったことを確認した。テスト環境への新しいWebビルド反映の証拠であり、本人の認証済みの新規結果を読み取った証拠ではない。新しい案件別AI判定は有料実行未検証、今回は偽応答での167テスト/ブラウザ確認まで。本人が進行中の分析を再実行する必要はなく、完了後の画面更新で保存済み情報の限定照合を確認できる。こちらからの追加有料呼び出し・招待・本番構築は行っていない。
