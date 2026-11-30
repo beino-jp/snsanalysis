@@ -3,6 +3,7 @@ import {createHmac,createHash} from 'node:crypto';
 import pg from 'pg';
 import {customerViewFixture} from '../fixtures/customer-view';
 import {prOutcomeFixture} from '../fixtures/pr-outcome';
+import {matchedAudienceFixture} from '../fixtures/matched-audience';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Only the isolated local fixture Worker is supported.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const email='admin-fixture@example.test';
@@ -168,4 +169,29 @@ for(const width of [1440,375])test(`PR outcome explains the subset and cohort fi
  await expect(outcome).toContainText('PRの失敗を意味するものではありません');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`test-results/pr-outcome-${width}-unknown.png`,fullPage:true});expect(mutations).toBe(0);
+});
+for(const width of [1440,375])test(`campaign matches and general interests keep an explicit population at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:1000});let mutations=0;
+ const row=matchedAudienceFixture();
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().method()!=='GET'){mutations++;return route.abort();}
+  return route.fulfill({json:[row]});
+ });
+ await page.goto('/analyze/history');
+ const result=page.getByRole('region',{name:'分析結果'}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'}),features=result.getByRole('region',{name:'選択した人の特徴'}),options=result.getByRole('group',{name:'特徴を見る人を選ぶ'});
+ await expect(outcome).toContainText('1,009人中 41人');await expect(result.getByRole('heading',{name:'案件に接点がある41人の特徴'})).toBeVisible();
+ await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('41人中 24人');await expect(features).not.toContainText('1,009人中 164人');
+ await expect(features.getByRole('region',{name:'性別',exact:true})).toContainText('不明 40人');
+ await page.screenshot({path:`test-results/matched-features-${width}.png`,fullPage:true});
+ await options.getByRole('button',{name:/反応した人全体.*1,009人/}).click();
+ await expect(result.getByRole('heading',{name:'参考：反応した人全体の特徴'})).toBeVisible();await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('1,009人中 164人');
+ await expect(features).toContainText('趣味・関心が分かった人数は、案件に合う人数を示すものではありません');await expect(outcome).toContainText('1,009人中 41人');
+ await page.screenshot({path:`test-results/general-features-${width}.png`,fullPage:true});
+ await result.getByRole('button',{name:'コメントした人15人',exact:true}).click();await expect(outcome).toContainText('15人中 6人');await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('15人中 6人');
+ await options.getByRole('button',{name:/案件に接点あり.*6人/}).click();await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('6人中 6人');
+ await result.getByRole('button',{name:'全員1,009人',exact:true}).click();await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('41人中 24人');
+ row.report={...row.report!,campaign:{...row.report!.campaign!,matchedPeople:0},matchedAudience:undefined};
+ await page.getByRole('button',{name:'状態を更新'}).click();await expect(options).toHaveCount(0);await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('1,009人中 164人');
+ await expect(result.getByRole('heading',{name:'参考：反応した人全体の特徴'})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(mutations).toBe(0);
 });

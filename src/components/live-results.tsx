@@ -40,7 +40,7 @@ function AcquisitionScope({report}:{report:Report}){
 
 function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:number}){
  const evaluated=campaign?.basis==='ai',matched=campaign?.matchedPeople??0,unknown=campaign?.unknownPeople??total;
- const title=!evaluated?'この結果には案件別の評価がありません':matched>0?'案件に合う人からの反応を確認できました':unknown===total?'案件との接点を判断する材料が不足しています':'今回確認できた範囲では、案件との接点は見つかりませんでした';
+ const title=!evaluated?'この結果には案件別の評価がありません':matched>0?`案件条件との接点を${number(matched)}人に確認しました`:unknown===total?'案件との接点を判断する材料が不足しています':'今回確認できた範囲では、案件との接点は見つかりませんでした';
  return <section className={`live-pr-outcome ${evaluated&&matched>0?'has-matches':''}`} aria-label="今回のPRで確認できたこと">
   <div className="live-result-heading"><h3><Target size={20}/>今回のPRで確認できたこと</h3><span className="live-outcome-badge">{evaluated?'案件要件に沿った分析':'案件別評価は未実施'}</span></div>
   <h4>{title}</h4>
@@ -67,30 +67,45 @@ function InterestCard({group}:{group:NonNullable<Report['interestGroups']>[numbe
 
 export default function LiveResults({report}:{report:Report;actualYen:number|null}){
  const [selection,setSelection]=useState<'all'|'likes'|'comments'>('all');
+ const [featureSelection,setFeatureSelection]=useState<'matched'|'all'>('matched');
  const scope=report.cohorts&&selection!=='all'?selection:'all';
  const data=scope==='all'?report:report.cohorts![scope],total=data.analyzedPeople;
- const groups=data.interestGroups?.filter(group=>group.label!=='その他の関心')??[],other=data.interestGroups?.find(group=>group.label==='その他の関心');
+ const allFeaturesLabel=scope==='likes'?'いいねした人全体':scope==='comments'?'コメントした人全体':'反応した人全体';
+ const canFocus=data.campaign?.basis==='ai'&&!!data.matchedAudience&&data.matchedAudience.analyzedPeople>0&&data.matchedAudience.analyzedPeople===data.campaign.matchedPeople;
+ const focused=canFocus&&featureSelection==='matched',features=focused?data.matchedAudience!:data,featureTotal=features.analyzedPeople;
+ const groups=features.interestGroups?.filter(group=>group.label!=='その他の関心')??[],other=features.interestGroups?.find(group=>group.label==='その他の関心');
  return <section className="live-results" aria-label="分析結果">
   <div className="live-result-heading"><h3>分析結果</h3></div>
   <p className="live-result-context" aria-label="分析対象の範囲">{report.engagement?<>投稿のいいね <strong>{number(report.displayedLikes)}件</strong> のうち、今回調べたのは <strong>{number(report.engagement.identifiedLikers)}人</strong>。コメントした <strong>{number(report.engagement.commentPeople)}人</strong> と合わせ、重複を除いた <strong>{number(report.analyzedPeople)}人</strong> の結果です。</>:<>投稿のコメント{number(report.displayedComments)}件のうち{number(report.commentRecords)}件を取得し、{number(report.analyzedPeople)}人を確認した結果です。いいねした人の一覧は未取得です。</>}</p>
-  {report.engagement&&report.cohorts&&<div className="live-cohort-selection"><span>結果を見る対象</span><div className="live-audience-filters" role="group" aria-label="分析する反応の種類">
+  {report.engagement&&report.cohorts&&<div className="live-cohort-selection"><span>反応の種類</span><div className="live-audience-filters" role="group" aria-label="分析する反応の種類">
    {([['all','全員',report.analyzedPeople],['likes','いいねした人',report.cohorts.likes.analyzedPeople],['comments','コメントした人',report.cohorts.comments.analyzedPeople]] as const).map(([key,label,count])=><button type="button" key={key} aria-pressed={scope===key} onClick={()=>setSelection(key)}>{label}<span>{number(count)}人</span></button>)}
   </div></div>}
   <CampaignOutcome campaign={data.campaign} total={total}/>
-  <section className="live-demographics" aria-label="反応した人の性別・年代"><h3>性別・年代</h3><p className="form-hint">選択中の{number(total)}人のうち、本人の記述で確認できた内訳です。割合には不明の人も含めています。</p>
-   <div className="live-distribution-grid"><Distribution title="性別" counts={data.gender} total={total}/><Distribution title="年代" counts={data.age} total={total}/></div>
+  <div className={`live-feature-focus ${focused?'is-matched':'is-reference'}`}>
+   <div className="live-feature-heading"><h3>{focused?`案件に接点がある${number(featureTotal)}人の特徴`:`参考：${allFeaturesLabel}の特徴`}</h3><span>{focused?'案件に接点あり':'全体の参考情報'}</span></div>
+   {canFocus&&<div className="live-feature-options" role="group" aria-label="特徴を見る人を選ぶ">
+    <button type="button" aria-pressed={focused} onClick={()=>setFeatureSelection('matched')}>案件に接点あり <strong>{number(data.matchedAudience!.analyzedPeople)}人</strong></button>
+    <button type="button" aria-pressed={!focused} onClick={()=>setFeatureSelection('all')}>{allFeaturesLabel} <strong>{number(total)}人</strong></button>
+   </div>}
+   <p className="live-feature-context" aria-live="polite">{focused?<>ここから下は、上の案件条件に接点があった<strong>{number(featureTotal)}人</strong>だけの性別・年代・普段の関心です。</>:<>ここから下は、選択中の反応ユーザー<strong>{number(featureTotal)}人全体</strong>の参考情報です。案件条件への該当人数とは別の集計です。</>}</p>
+  </div>
+  <section className={`live-audience-features ${focused?'is-matched':'is-reference'}`} aria-label="選択した人の特徴">
+  <section className="live-demographics" aria-label="反応した人の性別・年代"><h3>性別・年代</h3><p className="form-hint">{focused?'案件に接点がある':`${allFeaturesLabel}の`}{number(featureTotal)}人のうち、本人の記述で確認できた内訳です。割合には不明の人も含めています。</p>
+   <div className="live-distribution-grid"><Distribution title="性別" counts={features.gender} total={featureTotal}/><Distribution title="年代" counts={features.age} total={featureTotal}/></div>
    <p className="form-hint">記述がない項目は不明です。名前や写真から推測していません。確認できた人だけの属性を、対象全体の傾向としては扱いません。</p>
-   {data.genderAge&&<details className="live-demographic-cross"><summary>性別 × 年代の内訳を見る</summary><div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>性別</th>{ages.map(age=><th key={age}>{age}</th>)}</tr></thead><tbody>{['女性','男性','不明'].map(gender=><tr key={gender}><th scope="row">{gender}</th>{ages.map(age=><td key={age}>{number(data.genderAge!.find(cell=>cell.gender===gender&&cell.age===age)?.count??0)}人</td>)}</tr>)}</tbody></table></div></details>}
+   {features.genderAge&&<details className="live-demographic-cross"><summary>性別 × 年代の内訳を見る</summary><div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>性別</th>{ages.map(age=><th key={age}>{age}</th>)}</tr></thead><tbody>{['女性','男性','不明'].map(gender=><tr key={gender}><th scope="row">{gender}</th>{ages.map(age=><td key={age}>{number(features.genderAge!.find(cell=>cell.gender===gender&&cell.age===age)?.count??0)}人</td>)}</tr>)}</tbody></table></div></details>}
   </section>
-  <section className="live-interests" aria-label="反応した人の主な関心"><div className="live-interest-heading"><Compass size={21}/><h3>反応した人の主な関心</h3></div>
-   <p>{data.interestPeople>0?<><strong>{number(total)}人中 {number(data.interestPeople)}人</strong> の公開情報から、趣味・関心を確認しました。</>:<>関心を判断できる公開情報は見つかりませんでした。</>}</p>
-   {total>data.interestPeople&&<p className="form-hint">{number(total-data.interestPeople)}人は、公開情報だけでは判断できません。</p>}
-   <p className="form-hint">普段の趣味や活動であり、この投稿への好意や購入意向を示すものではありません。複数の分野に入る人もいます。</p>
+  <section className="live-interests" aria-label="反応した人の主な関心"><div className="live-interest-heading"><Compass size={21}/><h3>{focused?'この人たちの普段の趣味・関心':'全体の参考情報：普段の趣味・関心'}</h3></div>
+   <p aria-label="趣味・関心の確認人数">{features.interestPeople>0?<><strong>{number(featureTotal)}人中 {number(features.interestPeople)}人</strong> の公開情報から、趣味・関心を確認しました。</>:<>関心を判断できる公開情報は見つかりませんでした。</>}</p>
+   {featureTotal>features.interestPeople&&<p className="form-hint">{number(featureTotal-features.interestPeople)}人は、公開情報だけでは判断できません。</p>}
+   <p className="form-hint">{focused?'上の案件条件に接点がある人たちの、普段の趣味や活動です。':'趣味・関心が分かった人数は、案件に合う人数を示すものではありません。'} この投稿への好意や購入意向を示すものではなく、複数の分野に入る人もいます。</p>
    {groups.length>0&&<div className="live-interest-groups">{groups.map(group=><InterestCard group={group} key={group.label}/>)}</div>}
    {other&&<details className="live-other-interests"><summary>その他の関心 <strong>{number(other.count)}人</strong> の内訳を見る</summary><ul className="live-interest-list">{other.interests.map(({label,count})=><li key={label}><span>{label}</span><strong>{number(count)}人</strong></li>)}</ul></details>}
-   {!data.interestGroups?.length&&data.interests.length>0&&<ul className="live-interest-list">{data.interests.map(({label,count})=><li key={label}><span>{label}</span><strong>{number(count)}人</strong></li>)}</ul>}
+   {!features.interestGroups?.length&&features.interests.length>0&&<ul className="live-interest-list">{features.interests.map(({label,count})=><li key={label}><span>{label}</span><strong>{number(count)}人</strong></li>)}</ul>}
+  </section>
   </section>
   <details className="live-source-details"><summary>調査範囲・情報の充足度を確認する</summary>
+   <p className="form-hint">この内訳は、{allFeaturesLabel}{number(total)}人の情報量です。</p>
    <AcquisitionScope report={report}/>
    <dl className="live-coverage-grid">{[['性別',known(data.gender)],['年代',known(data.age)],['関心',data.interestPeople]].map(([label,count])=><div key={label}><dt>{label}の根拠あり</dt><dd><strong>{number(Number(count))}</strong><span> / {number(total)}人</span></dd></div>)}</dl>
    <p className="form-hint">選択中の{number(total)}人には、非公開{number(data.privatePeople)}人、判定材料が不足{number(data.insufficientPeople)}人も含みます。</p>

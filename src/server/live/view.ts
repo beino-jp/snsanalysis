@@ -2,11 +2,12 @@ import {audienceCounts,restrictAudienceInterests,type AudiencePerson} from '../.
 import {aggregateCampaign,savedIceAssessment,type CampaignAssessment} from '../../domain/live-campaign';
 import {interestLabel} from '../../domain/interest-label';
 import {groupInterests,type InterestGroup} from '../../domain/interest-groups';
-export type LiveAggregate={
+export type AudienceAggregate={
  genderAge?:{gender:string;age:string;count:number}[];
  analyzedPeople:number;gender:Record<string,number>;age:Record<string,number>;interestPeople:number;
- interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];campaign?:ReturnType<typeof aggregateCampaign>;
+ interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];
 };
+export type LiveAggregate=AudienceAggregate&{campaign?:ReturnType<typeof aggregateCampaign>;matchedAudience?:AudienceAggregate};
 export type LiveReportView=LiveAggregate&{
  aiQuality?:{retried:number;incomplete:number;refused:number};
  profileCoverage?:{requested:number;received:number;unavailable:number};
@@ -16,7 +17,7 @@ export type LiveReportView=LiveAggregate&{
  engagement?:{likerLimit?:number;likerRecords:number;identifiedLikers:number;unidentifiedLikers:number;commentPeople:number;bothPeople:number;likersStatus:'received'|'empty_or_unavailable'};
  cohorts?:{comments:LiveAggregate;likes:LiveAggregate};
 };
-function aggregate(people:AudiencePerson[]):LiveAggregate{
+function aggregate(people:AudiencePerson[]):AudienceAggregate{
  const interests=new Map<string,number>();
  for(const person of people)for(const value of new Set(person.interests.map(f=>interestLabel(f.value))))interests.set(value,(interests.get(value)??0)+1);
  const cross=new Map<string,{gender:string;age:string;count:number}>();
@@ -34,7 +35,11 @@ export function liveView(row:Record<string,any>){
  if(report){
   const assessment:CampaignAssessment=report.campaignAssessment??savedIceAssessment(people);
   const campaign=(subset:AudiencePerson[])=>aggregateCampaign(assessment,new Set(subset.map(p=>p.username)),report.campaignAssessment?'ai':'saved_findings');
-  publicReport={...aggregate(people),campaign:campaign(people),scopeMode:report.scopeMode==='available_likes'?'available_likes':report.scopeMode==='comments_and_likes'?'comments_and_likes':'comments',displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  // Campaign criteria include audience/experience as well as interests. Join the
+  // actual matched identities; a match is not necessarily an interest-tagged person.
+  const matched=report.campaignAssessment?new Set(assessment.people.filter(p=>p.findings.some(f=>f.status==='match')).map(p=>p.username)):null;
+  const summarize=(subset:AudiencePerson[]):LiveAggregate=>({...aggregate(subset),campaign:campaign(subset),...matched?{matchedAudience:aggregate(subset.filter(p=>matched.has(p.username)))}:{}});
+  publicReport={...summarize(people),scopeMode:report.scopeMode==='available_likes'?'available_likes':report.scopeMode==='comments_and_likes'?'comments_and_likes':'comments',displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
   const quality=report.aiQuality;
   if(quality&&[quality.retried,quality.incomplete,quality.refused].every(n=>Number.isInteger(n)&&n>=0&&n<=people.length)&&quality.refused<=quality.incomplete)publicReport.aiQuality={retried:quality.retried,incomplete:quality.incomplete,refused:quality.refused};
   const coverage=report.profileCoverage;
@@ -44,7 +49,7 @@ export function liveView(row:Record<string,any>){
    const comments=new Set<string>(report.engagements.comments),likes=new Set<string>(report.engagements.likes);
    const commentPeople=people.filter(person=>comments.has(person.username)),likePeople=people.filter(person=>likes.has(person.username));
    publicReport.engagement={likerLimit:report.scopeMode==='available_likes'?1000:20,likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
-   publicReport.cohorts={comments:{...aggregate(commentPeople),campaign:campaign(commentPeople)},likes:{...aggregate(likePeople),campaign:campaign(likePeople)}};
+   publicReport.cohorts={comments:summarize(commentPeople),likes:summarize(likePeople)};
   }
  }
  // Only aggregate values leave the server. Never return identities or evidence quotes.
