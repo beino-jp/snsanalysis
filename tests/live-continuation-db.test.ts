@@ -1,0 +1,43 @@
+import {afterAll,afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import {query,db} from '../src/server/db';
+import {continuationPlan,continueLiveAcquisition} from '../src/server/live/continuation';
+import {stoppedAudienceFixture,stoppedOperations} from './fixtures/continuation';
+describe.skipIf(process.env.RUN_DB_TESTS!=='true')('guarded continuation with a local database and fake workflow',()=>{
+ const owner=`continuation-${randomUUID()}@example.test`;let row:any,previous:any;
+ beforeEach(async()=>{
+  for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
+  row={...stoppedAudienceFixture(),id:randomUUID(),owner_email:owner};
+  previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
+  await query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[row.period]);
+  await query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[row.id,owner,randomUUID(),row.url,row.period,JSON.stringify(row.checkpoint)]);
+  for(const op of stoppedOperations)await query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[row.id,op.key,op.state]);
+ });
+ afterEach(async()=>{
+  await query('DELETE FROM live_analyses WHERE id=$1',[row.id]);
+  if(previous)await query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[row.period,previous.spent_yen,previous.reserved_yen]);else await query('DELETE FROM live_budget_months WHERE period=$1',[row.period]);vi.unstubAllEnvs();
+ });
+ it('dispatches at most one new workflow under concurrent clicks and retains the same reservation and original acquisition',async()=>{
+  const create=vi.fn(async()=>({})),binding={get:vi.fn(async()=>({status:async()=>({status:'errored'})})),create};
+  const plan=continuationPlan(row,stoppedOperations);
+  const attempts=await Promise.allSettled(Array.from({length:4},()=>continueLiveAcquisition(owner,row.id,plan.review,binding)));
+  expect(attempts.filter(a=>a.status==='fulfilled')).toHaveLength(1);expect(create).toHaveBeenCalledTimes(1);
+  const current=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0];expect(current.status).toBe('queued');expect(current.checkpoint.executionVersion).toBe(2);expect(current.checkpoint.names).toEqual(row.checkpoint.names);expect(current.checkpoint.runs).toEqual(row.checkpoint.runs);expect(current.checkpoint.previousProfileRuns).toEqual(row.checkpoint.profileJournal.runs);expect(current.checkpoint.profileJournal).toBeUndefined();
+  expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0]).toEqual({spent_yen:20,reserved_yen:3000});
+  expect(await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[row.id])).toEqual(stoppedOperations);
+ });
+ it('keeps an uncertain dispatch marked and never repeats create after a lost response',async()=>{
+  const create=vi.fn(async()=>{throw Error('private-provider-response');}),binding={get:async()=>({status:async()=>({status:'errored'})}),create},plan=continuationPlan(row,stoppedOperations);
+  await expect(continueLiveAcquisition(owner,row.id,plan.review,binding)).rejects.toThrow('RECOVERY_DISPATCH_UNCONFIRMED');
+  expect((await query('SELECT checkpoint FROM live_analyses WHERE id=$1',[row.id]))[0].checkpoint.profileContinuation.dispatch).toBe('unknown');
+  await expect(continueLiveAcquisition(owner,row.id,plan.review,binding)).rejects.toThrow('CONTINUATION_UNAVAILABLE');expect(create).toHaveBeenCalledTimes(1);
+ });
+ it('rejects foreign owners, stale snapshots and an active old workflow before dispatch',async()=>{
+  const create=vi.fn(),binding={get:async()=>({status:async()=>({status:'running'})}),create},plan=continuationPlan(row,stoppedOperations);
+  await expect(continueLiveAcquisition('other@example.test',row.id,plan.review,binding)).rejects.toThrow();
+  await expect(continueLiveAcquisition(owner,row.id,'0'.repeat(64),binding)).rejects.toThrow();
+  await expect(continueLiveAcquisition(owner,row.id,plan.review,binding)).rejects.toThrow('RECOVERY_WORKFLOW_NOT_STOPPED');
+  expect(create).not.toHaveBeenCalled();expect((await query('SELECT status FROM live_analyses WHERE id=$1',[row.id]))[0].status).toBe('manual_check_required');
+ });
+});
+afterAll(()=>db.end());

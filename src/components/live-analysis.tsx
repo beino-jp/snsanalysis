@@ -91,7 +91,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
     {loading?<p className="analysis-empty">分析の履歴を読み込み中…</p>:!rows.length?!historyError&&<div className="analysis-empty"><span><Users size={30}/></span><h3>最初の投稿を分析してみましょう</h3><p>投稿URLを登録すると、分析の進み具合と結果がここに表示されます。</p>{historyOnly&&<a href="/analyze" className="btn primary">投稿を分析する<ArrowRight size={16}/></a>}</div>:<>
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url">{current.url}</p>
-     <AnalysisProgress status={current.status} error={current.error} progress={current.progress}/>
+     <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
      {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} actualYen={current.actualYen}/>}
     </>}
    </section>

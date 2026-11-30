@@ -1,0 +1,25 @@
+import {expect,it,vi} from 'vitest';
+import {orchestrateLive} from '../src/server/live/orchestrate';
+import {profileBatchCount,profileBatchCap} from '../src/server/live/profile-plan';
+it('keeps 1009 people in small durable profile batches and independent paid AI intents within the Free Workflow step limit',async()=>{
+ const names:string[]=[],outputs:any[]=[],stages:any[]=[];
+ const step={async do<T>(name:string,_options:any,fn:()=>Promise<T>){names.push(name);const output=await fn();outputs.push(output);return output;}};
+ expect(await orchestrateLive(step,true,async stage=>{stages.push(stage);},async()=>1009)).toEqual({status:'completed'});
+ expect(names).toHaveLength(561);expect(names.length).toBeLessThanOrEqual(1024);
+ expect(stages.filter(s=>typeof s==='string'&&s.startsWith('profile-batch-'))).toHaveLength(51);
+ expect(stages.filter(s=>typeof s==='number')).toEqual(Array.from({length:1009},(_,i)=>i));
+ expect(stages.indexOf('profile-finish')).toBeLessThan(stages.indexOf(0));expect(stages).not.toContain('profiles');
+ expect(outputs.every(value=>value===1009||JSON.stringify(value)==='{"saved":true}')).toBe(true);
+ expect(profileBatchCount(1020)).toBe(51);expect(profileBatchCap(1020)).toBeLessThanOrEqual(2.66);
+});
+it('stops before another profile start or any AI after a batch fails',async()=>{
+ const run=vi.fn(async(stage:any)=>{if(stage==='profile-batch-1')throw Error('fixture-failure');});
+ const step={async do<T>(_name:string,_options:any,fn:()=>Promise<T>){return fn();}};
+ await expect(orchestrateLive(step,true,run,async()=>1009)).rejects.toThrow('fixture-failure');
+ expect(run.mock.calls.map(([stage])=>stage)).toEqual(['acquire','profile-setup','profile-batch-0','profile-batch-1']);
+});
+it('retains the original orchestration for older contracts',async()=>{
+ const run=vi.fn(async(_stage:any)=>{}),step={async do<T>(_name:string,_options:any,fn:()=>Promise<T>){return fn();}};
+ await orchestrateLive(step,false,run,async()=>2);
+ expect(run.mock.calls.map(args=>args[0])).toEqual(['acquire','profiles',0,1,'finish']);
+});
