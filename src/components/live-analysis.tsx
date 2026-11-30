@@ -5,7 +5,7 @@ import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
-type Quote={url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
+type Quote={scopeMode?:'comments'|'comments_and_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
  if(response.status===401){location.href='/login';throw Error('ログインし直してください。');}
@@ -51,7 +51,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   if(!quote||quote.canStart===false||!confirmed||busy)return;
   setBusy(true);setError('');
   try{
-    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,confirmed:true});
+    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,confirmed:true,scopeMode:quote.scopeMode});
     setSelected(result.id);
     setRows(previous=>previous.some(row=>row.id===result.id)?previous:[{id:result.id,url:quote.url,status:'queued',createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null},...previous]);
     await load(true);
@@ -67,7 +67,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
  const completed=rows.filter(row=>row.status==='completed');
  return <AnalysisShell historyOnly={historyOnly}>
   <main className="live-page">
-   <div className="analysis-page-heading"><div><span className="analysis-eyebrow">INSTAGRAM ANALYTICS</span><h1>{historyOnly?'分析履歴':'投稿の反応を分析する'}</h1><p>{historyOnly?'これまでの分析と、公開情報から分かったことを振り返る。':'コメントした人の公開情報から、反応の中身を見える化。'}</p></div>{historyOnly&&<a href="/analyze" className="btn primary"><Link2 size={18}/>新しい投稿を分析</a>}</div>
+   <div className="analysis-page-heading"><div><span className="analysis-eyebrow">INSTAGRAM ANALYTICS</span><h1>{historyOnly?'分析履歴':'投稿に反応した人を分析する'}</h1><p>{historyOnly?'これまでの分析と、公開情報から分かったことを振り返る。':'いいね・コメントをした人の公開情報から、反応の中身を見える化。'}</p></div>{historyOnly&&<a href="/analyze" className="btn primary"><Link2 size={18}/>新しい投稿を分析</a>}</div>
    <div className="analysis-overview" aria-label="分析状況">
     <div><span><History size={18}/>分析の履歴</span><strong>{loading?'—':rows.length}<small>件</small></strong></div>
     <div><span><CheckCircle2 size={18}/>分析完了</span><strong>{loading?'—':completed.length}<small>件</small></strong></div>
@@ -96,7 +96,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url">{current.url}</p>
      <AnalysisProgress status={current.status} error={current.error}/>
-     {current.report&&current.status==='completed'&&<LiveResults report={current.report} actualYen={current.actualYen}/>}
+     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} actualYen={current.actualYen}/>}
     </>}
    </section>
    <p className="analysis-footer-note">公開されている本人の記述をもとに集計します。非公開の情報や、根拠のない属性は推測しません。</p>
