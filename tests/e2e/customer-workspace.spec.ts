@@ -62,7 +62,7 @@ test('progress follows server status and does not advance or generate a report o
  });
  await page.goto('/analyze/history');await expect(page.getByRole('status')).toHaveText('準備中');
  await page.clock.fastForward(20000);await expect(page.getByRole('status')).toHaveText('準備中');
- for(const [value,label]of [['acquiring','投稿・コメントを取得中'],['profiles','公開プロフィールを確認中'],['analyzing','属性・関心を分析中'],['completed','分析完了']]){
+ for(const [value,label]of [['acquiring','投稿・反応ユーザーを取得中'],['profiles','公開プロフィールを確認中'],['analyzing','属性・関心を分析中'],['completed','分析完了']]){
   status=value;await page.getByRole('button',{name:'状態を更新'}).click();await expect(page.getByRole('status')).toHaveText(label);
  }
  status='manual_check_required';await page.getByRole('button',{name:'状態を更新'}).click();
@@ -100,4 +100,32 @@ test('an uncertain start offers only history reconciliation and never automatica
  await expect(page.getByRole('button',{name:'この内容で分析を始める'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'対象と費用を確認する'})).toBeDisabled();
  await page.getByRole('button',{name:'状態を更新'}).click();expect(starts).toBe(1);
+});
+test('engagement cohorts and interest groups use distinct people and reset when a different report is selected',async({page})=>{
+ const {liveView}=await import('../../src/server/live/view');
+ const unknown={value:'不明',confidence:0,reason:'fixture-only',evidence:[]};
+ const person=(username:string,values:string[])=>({username,status:'analyzed',gender:unknown,age:unknown,description:'fixture-only',interests:values.map(value=>({value,confidence:0.8,reason:'fixture-only',evidence:['fixture-only']}))});
+ const row=liveView({id:'combined-fixture',url:'https://www.instagram.com/p/FIXTURE_ONLY/',created_at:'2026-11-27T10:00:00Z',status:'completed',actual_yen:12,report:{displayedLikes:500,displayedComments:30,commentRecords:2,uniqueCommenters:2,scopeMode:'comments_and_likes',likerRecords:2,unidentifiedLikers:0,likersStatus:'received',engagements:{likes:['both','like'],comments:['both','comment']},audience:{people:[person('both',['旅行','京都旅行']),person('like',['料理']),person('comment',['スキー'])]}}});
+ const legacy={...customerViewFixture('2026-11-26T10:00:00Z'),id:'legacy-fixture'};let mutations=0;
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().method()!=='GET'){mutations++;return route.abort();}
+  return route.fulfill({json:[row,legacy]});
+ });
+ await page.goto('/analyze/history');
+ const result=page.getByRole('region',{name:'分析結果'});
+ await expect(result.getByRole('button',{name:'全体（重複を除く）3人'})).toHaveAttribute('aria-pressed','true');
+ const travel=result.getByRole('region',{name:'旅行・お出かけ'});
+ await expect(travel.getByText('この分野の関心が分かった人')).toBeVisible();
+ await expect(travel.getByText('京都旅行',{exact:true})).not.toBeVisible();
+ await travel.getByText('具体的な関心を見る').click();await expect(travel.getByText('京都旅行',{exact:true})).toBeVisible();
+ await result.getByRole('button',{name:'いいねした人2人'}).click();
+ await expect(result.getByRole('heading',{name:'食・料理',exact:true})).toBeVisible();
+ await expect(result.getByRole('heading',{name:'スポーツ・運動',exact:true})).toHaveCount(0);
+ await page.screenshot({path:'test-results/engagement-interests-1440.png',fullPage:true});
+ await result.getByRole('button',{name:'コメントした人2人'}).click();
+ await expect(result.getByRole('heading',{name:'スポーツ・運動',exact:true})).toBeVisible();
+ await expect(result.getByRole('heading',{name:'食・料理',exact:true})).toHaveCount(0);
+ await page.getByLabel('表示する分析').selectOption('legacy-fixture');
+ await expect(result.getByText('この結果はコメントした人のみの分析です。',{exact:false})).toBeVisible();
+ await expect(result.getByRole('button',{name:/いいねした人/})).toHaveCount(0);expect(mutations).toBe(0);
 });

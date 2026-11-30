@@ -41,7 +41,7 @@ test('successful password setup opens the signed-in analysis page',async({page,b
  await page.getByLabel('新しいパスワード（12文字以上）').fill('long-fixture-password');
  await page.getByLabel('パスワードをもう一度入力').fill('long-fixture-password');
  await page.getByRole('button',{name:'パスワードを設定して始める'}).click();
- await expect(page.getByRole('heading',{name:'投稿の反応を分析する'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'投稿に反応した人を分析する'})).toBeVisible();
  expect(new URL(page.url()).pathname).toBe('/analyze');
 });
 test('expired invitation shows a clear next action without echoing URL error contents',async({page})=>{

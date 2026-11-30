@@ -53,6 +53,19 @@ export function validatePricing(actor, step, now = Date.now()) {
   )
     throw Error("料金方式または課金上限の最低設定額が変わったため停止");
   const entries = info.pricingPerEvent?.actorChargeEvents ?? {};
+  if(step.key==='likes'){
+    const ceilings={'apify-actor-start':0.0005,processing:0.001,result:0.0013};
+    if(step.actor!=='lance_api/instagram-likers-scraper'||Object.keys(entries).length!==3||Object.keys(ceilings).some(key=>!Object.hasOwn(entries,key)))throw Error('LIKERS_PRICING_CHANGED');
+    let total=0;
+    for(const [key,ceiling]of Object.entries(ceilings)){
+      const event=entries[key];
+      const values=event.eventPriceUsd!==undefined?[event.eventPriceUsd]:Object.values(event.eventTieredPricingUsd??{}).map(value=>value.tieredEventPriceUsd);
+      if(!values.length||values.some(value=>!Number.isFinite(value)||value<0||value>ceiling))throw Error('LIKERS_PRICING_CHANGED');
+      total+=Math.max(...values)*(key==='result'?step.limit:1);
+    }
+    if(total>step.cap)throw Error('LIKERS_BUDGET_EXCEEDED');
+    return info;
+  }
   const profileOnly = step.key === "profiles" && step.input?.includeAboutSection === false;
   const keys = Object.keys(entries);
   if (profileOnly && (keys.length !== 2 || !keys.includes("profile") || !keys.includes("about-account")))
@@ -77,6 +90,11 @@ export function validatePricing(actor, step, now = Date.now()) {
 export function validateBuild(build, step) {
   const schema = JSON.parse(build.inputSchema ?? "{}");
   const props = schema.properties ?? {};
+  if(step.key==='likes'){
+    const fields=build.actorDefinition?.storages?.dataset?.fields?.properties??{};
+    if(step.actor!=='lance_api/instagram-likers-scraper'||build.buildNumber!=='1.0.27'||props.posts?.type!=='array'||props.resultsLimit?.type!=='integer'||props.resultsLimit.minimum!==1||props.resultsLimit.maximum!==1000||fields.userId?.type!=='string'||fields.sourceShortcode?.type!=='string'||!Array.isArray(fields.username?.type)||!fields.username.type.includes('string')||step.input.posts?.length!==1||step.input.resultsLimit!==step.limit||step.limit!==20)throw Error('LIKERS_BUILD_REVIEW_REQUIRED');
+    return build.buildNumber;
+  }
   if (
     (step.key === "profiles" ? (!props.usernames || props.includeAboutSection?.type !== "boolean" || step.input?.includeAboutSection !== false) : !props.directUrls) ||
     (step.key !== "profiles" && !props.resultsLimit) ||
@@ -87,6 +105,11 @@ export function validateBuild(build, step) {
   return build.buildNumber;
 }
 export function summarize(items, key) {
+  if(key==='likes'){
+    if(items.some(row=>typeof row.userId!=='string'||!/^\d{1,40}$/.test(row.userId)||(row.username!==null&&(typeof row.username!=='string'||!/^[A-Za-z0-9_.]{1,30}$/.test(row.username)))||typeof row.sourceShortcode!=='string'||row.error))throw Error('LIKERS_OUTPUT_INVALID');
+    if(new Set(items.map(row=>row.userId)).size!==items.length)throw Error('LIKERS_DUPLICATE_OUTPUT');
+    return {likerRecords:items.length};
+  }
   if (key === "profiles") {
     if (items.some(p => !p.username || p.error)) throw Error("プロフィール出力形式が不正です");
     return {profileRecords:items.length};
@@ -192,6 +215,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
       if (page.total > step.limit)
         throw Error("取得件数が上限を超えたため停止");
       entry.summary = summarize(page.items, step.key);
+      if(step.key==='likes'&&page.items.some(row=>row.sourceShortcode!==new URL(step.input.posts[0]).pathname.split('/')[2]))throw Error('LIKERS_SOURCE_MISMATCH');
       if (onItems) await onItems(step.key, page.items);
       entry.status = "verified";
     } finally {

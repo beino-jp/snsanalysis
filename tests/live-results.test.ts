@@ -16,3 +16,7 @@ it('handles zero analyzed people without invalid percentages or dropping the cos
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...report,analyzedPeople:0,gender:{},age:{},interestPeople:0,interests:[]},actualYen:0}));
  expect(html).not.toMatch(/NaN|Infinity/);expect(html).toContain('0円');expect(html).toContain('集計できる対象者はいません');
 });
+it('explains unknown interests without implying lack of interest or inventing evidence',()=>{
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:{...report,interestPeople:0,interests:[]},actualYen:20}));
+ expect(html).toContain('関心を判断できる公開情報は見つかりませんでした');expect(html).toContain('3人は、公開情報だけでは判断できません');expect(html).not.toContain('残りの0人');
+});

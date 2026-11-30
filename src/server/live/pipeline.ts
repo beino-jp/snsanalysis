@@ -6,6 +6,9 @@ import { liveLimits, settleLive } from './budget';
 import { probePlan, executeProbe } from '../../../scripts/lib/instagram-probe.mjs';
 import { audiencePerson, groundPerson } from '../../domain/audience';
 import { parseValidationReport } from '../../domain/validation-report';
+import {parseEngagementReport} from '../../domain/engagement-report';
+import {engagementIdentity,mergeEngagements} from '../../domain/engagements';
+import {engagementPlan,ENGAGEMENT_SCOPE,MAX_ENGAGEMENT_PEOPLE} from './engagement-plan';
 const namePattern=/^[A-Za-z0-9_.]{1,30}$/;
 export async function liveCheckpoint(id:string){
   const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0];
@@ -33,27 +36,35 @@ export async function runLiveStage(id:string,stage:'acquire'|'profiles'|'finish'
   if(stage==='finish'){
     const people=state.audience?.people??[];
     if(people.length!==(state.names??[]).length)throw Error('ANALYSIS_INCOMPLETE');
-    const report=parseValidationReport({...state,status:'completed'},row.url);
+    const report=(state.scopeMode===ENGAGEMENT_SCOPE?parseEngagementReport:parseValidationReport)({...state,status:'completed'},row.url);
     const profileCosts=(state.profileJournal?.runs??[]).reduce((n:number,r:any)=>n+r.costUsd,0);
     const cost=report.costUsd+profileCosts+(state.aiCostUsd??0);
     await settleLive(id,cost,{...report,source:'server-analysis',totalCostUsd:cost});
     return;
   }
+  if(typeof stage==='number'&&(!Number.isInteger(stage)||stage<0||stage>=MAX_ENGAGEMENT_PEOPLE))throw Error('INVALID_ANALYSIS_INDEX');
   await paidOnce(id,String(stage),async()=>{
     const client=liveApifyClient(process.env.APIFY_TOKEN!);
     if(stage==='acquire'){
       await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
-      Object.assign(state,{startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0});
+      const engagement=state.scopeMode===ENGAGEMENT_SCOPE;
+      Object.assign(state,{startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0});
       await save(id,state);
-      await executeProbe(client,probePlan(row.url),state,()=>save(id,state),async(key:string,items:any[])=>{
+      await executeProbe(client,engagement?engagementPlan(row.url):probePlan(row.url),state,()=>save(id,state),async(key:string,items:any[])=>{
         if(key==='post'){
           const owner=items[0]?.ownerUsername;
           if(typeof owner!=='string'||!namePattern.test(owner))throw Error('POST_OWNER_MISSING');
           state.postOwner=owner;
-        } else {
-          state.comments=items.map(c=>({username:typeof (c.ownerUsername??c.owner?.username)==='string'?String(c.ownerUsername??c.owner?.username).toLowerCase():null,text:String(c.text).slice(0,4000)}));
-          if(state.comments.some((c:any)=>c.username!==null&&!namePattern.test(c.username)))throw Error('COMMENT_FORMAT_INVALID');
-          state.names=[...new Set<string>(state.comments.map((c:any)=>c.username).filter((n:any):n is string=>typeof n==='string'&&n.toLowerCase()!==state.postOwner.toLowerCase()).map((n:string)=>n.toLowerCase()))].slice(0,20);
+          if(engagement&&/^\d{1,40}$/.test(String(items[0]?.ownerId)))state.postOwnerId=String(items[0].ownerId);
+        } else if(key==='comments'){
+          state.comments=items.map(c=>({...engagementIdentity(c.ownerUsername??c.owner?.username??null,engagement?String(c.ownerId??c.owner?.id??''):undefined),text:String(c.text).slice(0,4000)}));
+          if(!engagement)state.names=[...new Set<string>(state.comments.map((c:any)=>c.username).filter((n:any):n is string=>typeof n==='string'&&n!==state.postOwner.toLowerCase()))].slice(0,20);
+        } else if(key==='likes'&&engagement){
+          state.likers=items.map(row=>engagementIdentity(row.username,row.userId));
+        } else throw Error('ACQUISITION_STEP_INVALID');
+        if(engagement){
+          const membership=mergeEngagements(state.comments,state.likers,state.postOwner,state.postOwnerId);
+          state.names=membership.names;
         }
         await save(id,state);
       });
@@ -63,7 +74,8 @@ export async function runLiveStage(id:string,stage:'acquire'|'profiles'|'finish'
       if(!state.names?.length){await save(id,state);return;}
       state.profileJournal={status:'created',runs:[]};
       await save(id,state);
-      await executeProbe(client,{maxChargeUsd:0.1,conversionCeiling:200,feesMultiplier:1.5,budgetYen:300,steps:[{key:'profiles',actor:'apify/instagram-profile-scraper',limit:state.names.length,cap:0.1,input:{usernames:state.names,includeAboutSection:false}}]},state.profileJournal,()=>save(id,state),async(_:string,items:any[])=>{
+      const cap=state.scopeMode===ENGAGEMENT_SCOPE?0.12:0.1;
+      await executeProbe(client,{maxChargeUsd:cap,conversionCeiling:200,feesMultiplier:1.5,budgetYen:300,steps:[{key:'profiles',actor:'apify/instagram-profile-scraper',limit:state.names.length,cap,input:{usernames:state.names,includeAboutSection:false}}]},state.profileJournal,()=>save(id,state),async(_:string,items:any[])=>{
         state.profileInputs=items.map(p=>({username:String(p.username).toLowerCase(),private:!!(p.private||p.isPrivate),biography:String(p.biography??'').slice(0,1500),latestPosts:(p.latestPosts??[]).slice(0,20).map((p:any)=>({caption:String(p.caption??'').slice(0,400)}))}));
         await save(id,state);
       });

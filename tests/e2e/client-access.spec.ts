@@ -40,7 +40,7 @@ test('client sees only owned aggregates and cannot open admin data or recovery',
  await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
  await page.goto('/');await expect(page).toHaveURL(/\/analyze$/);
  await expect(page.getByText('ダッシュボードに戻る')).toHaveCount(0);
- await expect(page.getByRole('region',{name:'分析結果'}).getByText('料理',{exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'分析結果'}).getByRole('heading',{name:'食・料理',exact:true})).toBeVisible();
  const response=await context.request.get('/api/live-analyses');expect(response.ok()).toBe(true);
  const rows=await response.json();expect(rows).toHaveLength(1);expect(rows[0].id).toBe(ids[0]);
  expect(JSON.stringify(rows)).not.toMatch(/PRIVATE_FIXTURE|fixture_private_identifier|CLIENT_FIXTURE_1/);

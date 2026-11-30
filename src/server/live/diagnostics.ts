@@ -13,7 +13,7 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   analyzedPeople:list(checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>['acquire','profiles','preflight-before-recovery'].includes(op.key)||/^(?:[0-9]|1[0-9])$/.test(op.key)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>['acquire','profiles','preflight-before-recovery'].includes(op.key)||/^(?:[0-9]|[123][0-9])$/.test(op.key)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){
