@@ -6,7 +6,7 @@ import {personPrompt} from '../src/server/live/person-prompt';
 it('keeps named profiles and treats documented item errors, null usernames and missing results as unavailable without guessing identities',()=>{
  const rows=[{username:'a',biography:'本人の公開記述'},{inputUrl:'https://www.instagram.com/b/',username:null,error:'not_found',errorDescription:'PRIVATE_PROVIDER_BODY'},{error:'not_found'},{inputUrl:'https://www.instagram.com/d/',username:null,biography:'MUST_NOT_USE'}];
  const page=profileRecords(rows,['a','b','c','d','e']);
- expect(page.summary).toEqual({profileRecords:4,validProfileRecords:1,unavailableProfiles:4,unidentifiedErrorRecords:1});
+ expect(page.summary).toEqual({profileRecords:4,validProfileRecords:1,unavailableProfiles:4,unidentifiedErrorRecords:1,unidentifiedRecords:1});
  expect(page.items.find((r:any)=>r.username==='a')?.biography).toBe('本人の公開記述');
  for(const name of ['b','c','d','e'])expect(page.items.find((r:any)=>r.username===name)).toMatchObject({unavailable:true,private:false,biography:'',latestPosts:[]});
  expect(JSON.stringify(page.items)).not.toMatch(/PRIVATE_PROVIDER_BODY|MUST_NOT_USE/);
@@ -16,10 +16,16 @@ it('keeps named profiles and treats documented item errors, null usernames and m
 it.each([
  [{username:'foreign'}],
  [{username:'foreign',error:'not_found'}],
- [{}],
  [{username:'a',inputUrl:'https://foreign.example.test/a/'}],
-].map(items=>({items})))('rejects an unrelated or structurally unknown response: $items',({items})=>{
+].map(items=>({items})))('rejects output from unrelated sources: $items',({items})=>{
  expect(()=>profileRecords(items,['a','b'])).toThrow('PROFILE_OUTPUT_INVALID');
+});
+it('continues valid users through incomplete or null records without assigning the unidentified rows by order',()=>{
+ const page=profileRecords([{username:'a',biography:'公開本文'},{},null,{username:null}],['a','b','c','d']);
+ expect(page.summary).toMatchObject({validProfileRecords:1,unavailableProfiles:3,unidentifiedRecords:3});
+ expect(page.items.find((p:any)=>p.username==='a')?.biography).toBe('公開本文');
+ for(const name of ['b','c','d'])expect(page.items.find((p:any)=>p.username===name)).toMatchObject({unavailable:true,biography:''});
+ expect(()=>profileRecords({},['a'])).toThrow('PROFILE_OUTPUT_INVALID');
 });
 it('does not create missing entries for each legacy large-run page',()=>{
  const page=profileRecords([{username:'a'},{error:'not_found'}],['a','b','c'],{complete:false});
