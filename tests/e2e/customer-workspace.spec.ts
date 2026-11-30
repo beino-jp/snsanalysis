@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 import {createHmac,createHash} from 'node:crypto';
 import pg from 'pg';
 import {customerViewFixture} from '../fixtures/customer-view';
+import {prOutcomeFixture} from '../fixtures/pr-outcome';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Only the isolated local fixture Worker is supported.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const email='admin-fixture@example.test';
@@ -44,7 +45,7 @@ for(const width of [1440,375])test(`customer navigation and stored history at ${
  await expect(page.getByRole('status')).toHaveText('分析完了');
  const result=page.getByRole('region',{name:'分析結果'});
  await expect(result.getByText('旅行',{exact:true})).toBeVisible();
- await expect(result.getByText('分析対象',{exact:true})).toBeVisible();
+ await expect(result.getByLabel('分析対象の範囲')).toBeVisible();
  await expect(page.getByRole('button',{name:/再生|一時停止|工程を表示|停止表示/})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`test-results/customer-${width}-history.png`,fullPage:true});
@@ -113,7 +114,7 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  });
  await page.goto('/analyze/history');
  const result=page.getByRole('region',{name:'分析結果'});
- await expect(result.getByRole('button',{name:'全体（重複を除く）3人'})).toHaveAttribute('aria-pressed','true');
+ await expect(result.getByRole('button',{name:'全員3人'})).toHaveAttribute('aria-pressed','true');
  const travel=result.getByRole('region',{name:'旅行・お出かけ'});
  await expect(travel.getByRole('heading',{name:'旅行・お出かけ'})).toBeVisible();
  await expect(result.getByText('案件別評価は未実施')).toBeVisible();
@@ -129,7 +130,7 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  await expect(result.getByRole('heading',{name:'スポーツ・運動',exact:true})).toBeVisible();
  await expect(result.getByRole('heading',{name:'食・料理',exact:true})).toHaveCount(0);
  await page.getByLabel('表示する分析').selectOption('legacy-fixture');
- await expect(result.getByText('この結果はコメントした人のみの分析です。',{exact:false})).toBeVisible();
+ await expect(result.getByLabel('分析対象の範囲')).toContainText('いいねした人の一覧は未取得');
  await expect(result.getByRole('button',{name:/いいねした人/})).toHaveCount(0);expect(mutations).toBe(0);
 });
 test('large-audience progress uses persisted counts and never advances by elapsed time alone',async({page})=>{
@@ -140,4 +141,31 @@ test('large-audience progress uses persisted counts and never advances by elapse
  await expect(bar).toHaveAttribute('max','1020');await expect(bar).toHaveAttribute('value','300');
  await page.clock.fastForward(20000);await expect(bar).toHaveAttribute('value','300');
  completed=301;await page.getByRole('button',{name:'状態を更新'}).click();await expect(bar).toHaveAttribute('value','301');
+});
+for(const width of [1440,375])test(`PR outcome explains the subset and cohort findings at ${width}px without new analysis`,async({page})=>{
+ await page.setViewportSize({width,height:1000});let mutations=0;
+ const row=prOutcomeFixture();
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().method()!=='GET'){mutations++;return route.abort();}
+  return route.fulfill({json:[row]});
+ });
+ await page.goto('/analyze/history');
+ const result=page.getByRole('region',{name:'分析結果'}),scope=result.getByRole('region',{name:'投稿全体の反応と今回の確認対象',includeHidden:true}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'});
+ await expect(result.getByLabel('分析対象の範囲')).toContainText('投稿のいいね 6,400件 のうち、今回調べたのは 1,000人');await expect(scope).toContainText('6,400件');await expect(scope).toContainText('このうち 1,000人 を今回の分析対象に');await expect(scope).toContainText('重複を除いた分析対象 1,009人');
+ await expect(outcome).toContainText('1,009人中 19人');await expect(outcome).toContainText('来場・購買・問い合わせなどの実績は未取得');
+ expect(await outcome.evaluate(node=>node.getBoundingClientRect().top)).toBeLessThan(await result.getByRole('heading',{name:'性別・年代',exact:true}).evaluate(node=>node.getBoundingClientRect().top));
+ await expect(page.getByLabel('分析の工程')).toHaveCount(0);
+ const other=result.locator('.live-other-interests');await expect(other.getByText('読書',{exact:true})).not.toBeVisible();
+ await other.getByText('その他の関心',{exact:false}).first().click();await expect(other.getByText('読書',{exact:true})).toBeVisible();
+ await other.getByText('その他の関心',{exact:false}).first().click();
+ await page.screenshot({path:`test-results/pr-outcome-${width}-all.png`,fullPage:true});
+ await result.getByRole('button',{name:'いいねした人1,000人',exact:true}).click();await expect(outcome).toContainText('1,000人中 18人');await expect(scope).toContainText('6,400件');
+ await result.getByRole('button',{name:'コメントした人15人',exact:true}).click();await expect(outcome).toContainText('15人中 2人');
+ await expect(result.getByRole('region',{name:'性別',exact:true})).toContainText('不明 15人');
+ await result.getByRole('button',{name:'全員1,009人',exact:true}).click();
+ const unavailable={...row,report:{...row.report!,campaign:{...row.report!.campaign!,matchedPeople:0,unknownPeople:1009,criteria:row.report!.campaign!.criteria.map(c=>({...c,matched:0,notMatched:0,unknown:1009}))}}};
+ row.report=unavailable.report;await page.getByRole('button',{name:'状態を更新'}).click();await expect(outcome).toContainText('案件との接点を判断する材料が不足');
+ await expect(outcome).toContainText('PRの失敗を意味するものではありません');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`test-results/pr-outcome-${width}-unknown.png`,fullPage:true});expect(mutations).toBe(0);
 });

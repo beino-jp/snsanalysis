@@ -10,10 +10,10 @@ export function statusLabel(status:string){return analysisStages.find(s=>s.statu
 export default function AnalysisProgress({status,error,progress,profileProgress}:{status:string;error:string|null;progress?:{completed:number;total:number};profileProgress?:{completed:number;total:number}}){
  const index=analysisStages.findIndex(stage=>stage.status===status);
  const stopped=['manual_check_required','budget_stopped'].includes(status);
- return <div className={`analysis-progress ${stopped?'is-stopped':''}`}>
+ return <div className={`analysis-progress ${stopped?'is-stopped':''} ${status==='completed'?'is-completed':''}`}>
   <div className="analysis-progress-heading">{stopped?<AlertCircle size={22}/>:status==='completed'?<Check size={22}/>:<Loader2 className="spin" size={22}/>}<strong role="status" aria-live="polite">{statusLabel(status)}</strong></div>
-  {index>=0&&<ol aria-label="分析の工程">{analysisStages.map((stage,i)=><li key={stage.status} className={i<index||status==='completed'?'is-done':i===index?'is-current':''} aria-current={i===index?'step':undefined}><span>{i<index||status==='completed'?<Check size={14}/>:i+1}</span>{stage.short}</li>)}</ol>}
-  {error?<p role="alert">{error}</p>:<p>{stopped?'処理は停止しています。同じ分析を登録し直さず、分析日時とこの画面を管理者へお伝えください。':analysisStages[index]?.description??'最新の状態を履歴から確認してください。'}</p>}
+  {index>=0&&status!=='completed'&&<ol aria-label="分析の工程">{analysisStages.map((stage,i)=><li key={stage.status} className={i<index?'is-done':i===index?'is-current':''} aria-current={i===index?'step':undefined}><span>{i<index?<Check size={14}/>:i+1}</span>{stage.short}</li>)}</ol>}
+  {error?<p role="alert">{error}</p>:status!=='completed'&&<p>{stopped?'処理は停止しています。同じ分析を登録し直さず、分析日時とこの画面を管理者へお伝えください。':analysisStages[index]?.description??'最新の状態を履歴から確認してください。'}</p>}
   {status==='profiles'&&profileProgress&&<div className="analysis-people-progress"><span>プロフィール取得 <strong>{profileProgress.completed.toLocaleString()} / {profileProgress.total.toLocaleString()}人</strong>（非公開を含む）</span><progress aria-label="プロフィール取得の進み具合" max={profileProgress.total} value={profileProgress.completed}/></div>}
   {status==='analyzing'&&progress&&<div className="analysis-people-progress"><span><strong>{progress.completed.toLocaleString()} / {progress.total.toLocaleString()}人</strong> の判定が完了</span><progress aria-label="ユーザー判定の進み具合" max={progress.total} value={progress.completed}/></div>}
   {!stopped&&index>=0&&status!=='completed'&&<p className="form-hint">この画面を閉じても処理は続きます。後で「分析履歴」から確認できます。</p>}
