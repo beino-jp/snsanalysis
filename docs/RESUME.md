@@ -566,3 +566,9 @@ main4c1693cのGitHubチェック「Workers Builds: beino-insight-test」とverif
 PR#17を最終head ee10e96ac6921b57470929367129340038a59b28でCI2件成功後に統合。main 7e583c9f68dadff9de8cbfa5b38aa15aef69b164のtree一致を確認。main CIとWorkers Builds: beino-insight-testが成功（Build 99dc0eaf-7e06-491e-9cf2-cf845f61ea7c、Version 66e2f1f0-c7aa-426b-af0b-bb7a3d91497e）。公開/loginの再読込でCSS /_next/static/css/a2990b44280cdcaa.cssが最終ローカルビルドと一致。公開配置の確認であり、実環境の1,000人取得・認証後の結果画面操作をこちらで行った証拠ではない。
 
 本人側のブラウザで保存済み履歴を再読み込みすれば表示更新を確認できる。SQL再実行・追加ログイン依頼は不要。追加の有料分析、招待、本番環境の構築はしていない。ローカルfixture WorkerとPostgreSQLは確認後に停止した。
+
+## 2026-11-30 拡張後の実行がプロフィール段階で停止
+
+本人が拡張後の分析を開始し、16:26:49 JST作成分がmanual_check_requiredになった。管理者状態画面で、取得段階completed、取得実行3件/ID保存3件、プロフィール実行1件/ID保存1件、判定済み0人、未確定AI応答なし、acquire completed / profiles startedを確認。3,000円は予約枠で実績は未確定。取得したいいねの実人数・プロフィール停止の理由・保存/削除状況はこの画面から判別できない。実記録IDはignored .live-test.local.jsonのみ。
+
+外部APIや実DBを読む資格情報はこの作業環境にない。現在のfailureログはCloudflare ObservabilityのLIVE_FLOW_FAILED、stage profiles、reasonが手がかり。既存記録の再開始・新規登録・予算解除はせず、まず保存済みの停止ログを本人画面で確認する。料金不足、タイムアウト、Actorの出力、保存失敗のいずれかと推測して修正しない。拡張実完走を完了扱いしない。
