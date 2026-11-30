@@ -30,7 +30,7 @@ function fakeServices(batchSizes:number[],profilesOnly=false){
   external.ai.mockImplementation(async request=>{
    expect(request.max_completion_tokens).toBe(1600);const payload=JSON.parse(request.messages[1].content);
    expect(payload.username).toBe('comment_0');expect(JSON.stringify(payload)).not.toContain('PRIVATE_TEXT');
-   return {usage:{prompt_tokens:500,completion_tokens:400},choices:[{finish_reason:'stop',message:{content:JSON.stringify({person:{username:'comment_0',status:'analyzed',gender:{value:'女性',confidence:0.9,reason:'本人記述',evidence:['女性']},age:{value:'20代',confidence:0.9,reason:'本人記述',evidence:['25歳']},interests:[{value:'アイススケート',confidence:0.9,reason:'本人記述',evidence:['アイススケートが好きです']}],description:''},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c2'?'unknown':'match',evidence:c.id==='c2'?[]:[{sourceIndex:0,quote:'アイススケートが好きです'}]}))})}}]};
+   return {usage:{prompt_tokens:500,completion_tokens:400},choices:[{finish_reason:'stop',message:{content:JSON.stringify({person:{gender:{value:'女性',confidence:0.9,quote:'女性'},age:{value:'20代',confidence:0.9,quote:'25歳'},interests:[{value:'アイススケート',confidence:0.9,quote:'アイススケートが好きです'}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c2'?'unknown':'match',sourceIndex:c.id==='c2'?null:0,quote:c.id==='c2'?null:'アイススケートが好きです'}))})}}]};
   });
 }
 afterEach(()=>{vi.unstubAllEnvs();external.mixed=false;external.retry=false;});

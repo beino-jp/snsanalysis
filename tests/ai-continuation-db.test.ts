@@ -1,0 +1,55 @@
+import {afterAll,afterEach,describe,expect,it,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import {db,query} from '../src/server/db';
+const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn()}));
+vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:external.probe}));
+vi.mock('../src/server/live/apify-client',()=>({liveApifyClient:()=>({})}));
+vi.mock('openai',()=>({default:class{chat={completions:{create:external.ai}};}}));
+import {continuationPlan,continueLiveAcquisition} from '../src/server/live/continuation';
+import {runLiveStage} from '../src/server/live/pipeline';
+import {liveView} from '../src/server/live/view';
+import {stoppedAiFixture} from './fixtures/ai-continuation';
+afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
+describe.skipIf(process.env.RUN_DB_TESTS!=='true')('retained AI continuation with fake providers',()=>{
+ it.each([false,true])('dispatches once and preserves the reservation and completed work (lost dispatch %s)',async lost=>{
+  for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
+  const {row,operations}=stoppedAiFixture(),oldId=row.id;row.id=randomUUID();row.owner_email=`ai-${randomUUID()}@example.test`;
+  for(const key of ['profileContinuation','profileRepair','profileFormatRecovery'])row.checkpoint[key].workflowId=row.checkpoint[key].workflowId.replace(oldId,row.id);
+  for(let i=145;i<=148;i++)Object.assign(row.checkpoint.profileInputs.find((p:any)=>p.username===row.checkpoint.names[i]),{private:false,biography:'女性。25歳。アイススケートが好きです。'});
+  const cp=structuredClone(row.checkpoint),previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
+  await query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[row.period]);
+  await query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[row.id,row.owner_email,randomUUID(),row.url,row.period,JSON.stringify(cp)]);
+  for(const op of operations)await query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[row.id,op.key,op.state]);
+  const get=vi.fn(async(_id:string)=>({status:async()=>({status:'errored'})})),create=vi.fn(async()=>{if(lost)throw Error('fixture lost dispatch');return {};});
+  const calls=new Map<string,number>(),costs:number[]=[];
+  external.ai.mockImplementation(async request=>{
+   const payload=JSON.parse(request.messages[1].content),index=cp.names.indexOf(payload.username),attempt=(calls.get(payload.username)??0)+1;calls.set(payload.username,attempt);expect(index).toBeGreaterThanOrEqual(144);expect(index).toBeLessThanOrEqual(148);
+   expect(request.max_completion_tokens).toBe(index===144||attempt===2?3200:1600);
+   const finish=index===146||index===145&&attempt===1?'length':index===147?'content_filter':'stop',tokens=finish==='length'?request.max_completion_tokens:400;costs.push((500*.4+tokens*1.6)/1e6);
+   return {usage:{prompt_tokens:500,completion_tokens:tokens},choices:[{finish_reason:finish,message:{content:JSON.stringify({person:{gender:{value:'女性',confidence:.9,quote:'女性'},age:{value:'20代',confidence:.9,quote:'25歳'},interests:[{value:'アイススケート',confidence:.9,quote:'アイススケートが好きです'}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c1'?'match':'unknown',sourceIndex:c.id==='c1'?0:null,quote:c.id==='c1'?'アイススケートが好きです':null}))})}}]};
+  });
+  try{
+   const plan=continuationPlan(row,operations),attempts=await Promise.allSettled(Array.from({length:4},()=>continueLiveAcquisition(row.owner_email,row.id,plan.review,{get,create})));
+   expect(attempts.filter(r=>r.status==='fulfilled')).toHaveLength(lost?0:1);expect(create).toHaveBeenCalledExactlyOnceWith({id:`live-ai-${row.id}-144`,params:{id:row.id}});expect(get.mock.calls.every(call=>call[0]===cp.profileFormatRecovery.workflowId)).toBe(true);
+   const started=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0];
+   expect(started.checkpoint.aiContinuation).toMatchObject({index:144,retryCurrent:true,dispatch:lost?'unknown':'confirmed'});expect(started.checkpoint.audience.people).toEqual(cp.audience.people);expect(started.checkpoint.profileInputs).toEqual(cp.profileInputs);expect(started.checkpoint.profileJournal).toEqual(cp.profileJournal);expect(started.checkpoint.pendingResponse).toBeUndefined();
+   await expect(continueLiveAcquisition(row.owner_email,row.id,plan.review,{get,create})).rejects.toThrow('CONTINUATION_UNAVAILABLE');expect(create).toHaveBeenCalledTimes(1);
+   if(!lost){
+    await runLiveStage(row.id,'acquire');await runLiveStage(row.id,'profile-setup');for(let batch=0;batch<51;batch++)await runLiveStage(row.id,`profile-batch-${batch}`);await runLiveStage(row.id,'profile-finish');
+    for(let index=0;index<1009;index++)await runLiveStage(row.id,index);
+    await runLiveStage(row.id,'finish');await runLiveStage(row.id,'finish');
+    const finished=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0],view=liveView(finished);
+    expect(finished.report.audience.people.slice(0,144)).toEqual(cp.audience.people);expect(finished.report.audience.people).toHaveLength(1009);expect(finished.report.campaignAssessment.people.slice(0,144)).toEqual(cp.campaign.people);
+    expect(external.probe).not.toHaveBeenCalled();expect(external.ai).toHaveBeenCalledTimes(7);
+    expect(finished.status).toBe('manual_check_required');expect(finished.actual_yen).toBeNull();expect(finished.cost_usd).toBeNull();expect(view.status).toBe('completed');expect(view.report?.profileCoverage).toEqual({requested:1009,received:959,unavailable:50});expect(view.report?.gender).toEqual({女性:4,不明:1005});expect(view.report?.aiQuality).toEqual({retried:3,incomplete:2,refused:1});
+    expect(finished.checkpoint.aiCostUsd).toBeCloseTo(.1+costs.reduce((s,c)=>s+c,0));expect(finished.report.knownCostUsd).toBeCloseTo(cp.runs.reduce((s:number,r:any)=>s+r.costUsd,0)+cp.profileJournal.runs.reduce((s:number,r:any)=>s+r.costUsd,0)+cp.discardedProfileRuns[0].costUsd+finished.checkpoint.aiCostUsd);
+    expect(await query("SELECT key,state FROM live_operations WHERE analysis_id=$1 AND key IN ('144','ai-resume-144') ORDER BY key",[row.id])).toEqual([{key:'144',state:'completed'},{key:'ai-resume-144',state:'completed'}]);
+    expect(JSON.stringify(view)).not.toMatch(/quote|evidence|username|fixture-only/);
+   }
+   expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0]).toEqual({spent_yen:20,reserved_yen:3000});
+  }finally{
+   await query('DELETE FROM live_analyses WHERE id=$1',[row.id]);if(previous)await query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[row.period,previous.spent_yen,previous.reserved_yen]);else await query('DELETE FROM live_budget_months WHERE period=$1',[row.period]);
+  }
+ },120000);
+});
+afterAll(()=>db.end());

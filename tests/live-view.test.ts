@@ -60,3 +60,9 @@ it('shows aggregate retrieval gaps without treating unavailable users as private
  const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
  expect(liveView({report:{...report,profileCoverage:{requested:2,received:2,unavailable:1}}}).report?.profileCoverage).toBeUndefined();
 });
+it('shows AI response gaps separately from profile retrieval and excludes raw retry details',()=>{
+ const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]},report={displayedLikes:100,displayedComments:1,commentRecords:1,uniqueCommenters:1,aiQuality:{retried:1,incomplete:1,refused:0,privateDetail:'PRIVATE_AI'},audience:{people:[{username:'private_fixture',status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}]}};
+ const view=liveView({report});expect(view.report?.aiQuality).toEqual({retried:1,incomplete:1,refused:0});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_AI|private_fixture/);
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('AIの有効な応答を確認できなかった');
+ expect(liveView({report:{...report,aiQuality:{retried:1,incomplete:1,refused:2}}}).report?.aiQuality).toBeUndefined();
+});

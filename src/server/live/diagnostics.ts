@@ -25,9 +25,10 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   profileRuns:profiles.map(runSnapshot),acquisitionRuns:runs.map(runSnapshot),
   profileRecords:profiles.length,profileRunIds:profiles.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
   analyzedPeople:list(row.status==='completed'||analysisFinished?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
+  aiResponse:checkpoint.pendingResponse?{finishReason:['stop','length','content_filter'].includes(checkpoint.pendingResponse.finishReason)?checkpoint.pendingResponse.finishReason:'unknown',costAccounted:typeof checkpoint.pendingResponse.costAccounted==='boolean'?checkpoint.pendingResponse.costAccounted:null,refused:typeof checkpoint.pendingResponse.refused==='boolean'?checkpoint.pendingResponse.refused:null,outputLimit:count(checkpoint.pendingResponse.outputLimit,3200)}:null,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>/^profile-(?:readback|retry)-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>/^ai-(?:resume|retry)-\d{1,4}$/.test(op.key)&&Number(op.key.split('-')[2])<1020||/^profile-(?:readback|retry)-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){

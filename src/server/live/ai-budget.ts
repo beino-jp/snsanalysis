@@ -1,0 +1,16 @@
+import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
+export const AI_RETRY_OUTPUT_TOKENS=3200;
+export function hasProfileText(profile:any){return !!profile&&!profile.private&&!profile.unavailable&&(typeof profile.biography==='string'&&profile.biography.length>0||Array.isArray(profile.latestPosts)&&profile.latestPosts.some((p:any)=>typeof p.caption==='string'&&p.caption.length>0));}
+export function retainedCostCeiling(state:any){
+ const costs=[...(state.runs??[]),...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].map((r:any)=>r.costUsd);
+ costs.push(state.aiCostUsd,state.profileContinuation?.priorKnownCostUsd??0,state.profileContinuation?.unconfirmedCostCeilingUsd??0);
+ if(costs.some((n:any)=>!Number.isFinite(n)||n<0))throw Error('COST_UNKNOWN');
+ return costs.reduce((sum:number,n:number)=>sum+n,0);
+}
+export function aiRemainingEstimate(state:any,index:number,outputTokens:number,inputTokens:number){
+ const profiles=new Map((state.profileInputs??[]).map((p:any)=>[p.username,p]));
+ const remaining=(state.names??[]).slice(index+1).filter((name:string)=>hasProfileText(profiles.get(name))).length;
+ const current=hasProfileText(profiles.get(state.names[index]))?(inputTokens*0.4+outputTokens*1.6)/1e6:0;
+ const future=remaining*(inputTokens*0.4+EXPANDED_AI_OUTPUT_TOKENS*1.6)/1e6;
+ return Math.ceil((retainedCostCeiling(state)+current+future)*300);
+}
