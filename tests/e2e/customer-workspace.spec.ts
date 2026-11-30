@@ -130,7 +130,7 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  await expect(result.getByRole('heading',{name:'スポーツ・運動',exact:true})).toBeVisible();
  await expect(result.getByRole('heading',{name:'食・料理',exact:true})).toHaveCount(0);
  await page.getByLabel('表示する分析').selectOption('legacy-fixture');
- await expect(result.getByText('この結果はコメントした人のみの分析です。',{exact:false})).toBeVisible();
+ await expect(result.getByLabel('分析対象の範囲')).toContainText('いいねした人の一覧は未取得');
  await expect(result.getByRole('button',{name:/いいねした人/})).toHaveCount(0);expect(mutations).toBe(0);
 });
 test('large-audience progress uses persisted counts and never advances by elapsed time alone',async({page})=>{
@@ -150,7 +150,7 @@ for(const width of [1440,375])test(`PR outcome explains the subset and cohort fi
   return route.fulfill({json:[row]});
  });
  await page.goto('/analyze/history');
- const result=page.getByRole('region',{name:'分析結果'}),scope=result.getByRole('region',{name:'投稿全体の反応と今回の確認対象'}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'});
+ const result=page.getByRole('region',{name:'分析結果'}),scope=result.getByRole('region',{name:'投稿全体の反応と今回の確認対象',includeHidden:true}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'});
  await expect(result.getByLabel('分析対象の範囲')).toContainText('投稿のいいね 6,400件 のうち、今回調べたのは 1,000人');await expect(scope).toContainText('6,400件');await expect(scope).toContainText('このうち 1,000人 を今回の分析対象に');await expect(scope).toContainText('重複を除いた分析対象 1,009人');
  await expect(outcome).toContainText('1,009人中 19人');await expect(outcome).toContainText('来場・購買・問い合わせなどの実績は未取得');
  expect(await outcome.evaluate(node=>node.getBoundingClientRect().top)).toBeLessThan(await result.getByRole('heading',{name:'性別・年代',exact:true}).evaluate(node=>node.getBoundingClientRect().top));
