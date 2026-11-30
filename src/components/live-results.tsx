@@ -25,6 +25,7 @@ export default function LiveResults({report,actualYen}:{report:Report;actualYen:
  return <section className="live-results" aria-label="分析結果">
   <div className="live-result-heading"><h3>分析結果</h3><span className="live-complete-badge">分析完了</span></div>
   <div className="live-post-totals" aria-label="投稿に表示された反応数"><span><Heart size={17}/>表示いいね <strong>{report.displayedLikes.toLocaleString()}件</strong></span><span><MessageCircle size={17}/>表示コメント <strong>{report.displayedComments.toLocaleString()}件</strong></span><small>取得時点の数値</small></div>
+  {report.profileCoverage&&<p className="form-hint" aria-label="全体のプロフィール取得結果">全体のプロフィール取得：{report.profileCoverage.received.toLocaleString()}人 ／ 未取得：{report.profileCoverage.unavailable.toLocaleString()}人。未取得の人も分析対象に含め、属性・関心は不明として集計します。</p>}
   {report.engagement&&report.cohorts?<>
    <div className="live-engagement-summary" aria-label="反応ユーザーの内訳">
     <div><Heart size={18}/><span>いいねから分析</span><strong>{report.engagement.identifiedLikers}人</strong></div>

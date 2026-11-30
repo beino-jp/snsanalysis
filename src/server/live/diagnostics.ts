@@ -9,7 +9,7 @@ const state=(value:unknown)=>['queued','acquiring','profiles','analyzing','compl
 const count=(value:unknown,max=1020)=>Number.isInteger(value)&&Number(value)>=0&&Number(value)<=max?Number(value):null;
 const amount=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:null;
 function runSnapshot(run:any,index:number){
- return {batch:index+1,step:['post','comments','likes','profiles'].includes(run?.key)?run.key:'unknown',status:['starting','start_unknown','READY','RUNNING','SUCCEEDED','FAILED','ABORTED','TIMED-OUT','verified'].includes(run?.status)?run.status:'unknown',phase:['starting','waiting','reading','saving','verified'].includes(run?.phase)?run.phase:'unknown',cleanup:['pending','deleted','manual_cleanup_required','retained_for_recovery'].includes(run?.cleanup)?run.cleanup:'unknown',capUsd:amount(run?.capUsd),costUsd:amount(run?.costUsd),datasetTotal:count(run?.datasetTotal),savedRecords:count(run?.summary?.profileRecords),reason:failureSnapshot('profiles',run?.failureReason).reason};
+ return {batch:index+1,step:['post','comments','likes','profiles'].includes(run?.key)?run.key:'unknown',status:['starting','start_unknown','READY','RUNNING','SUCCEEDED','FAILED','ABORTED','TIMED-OUT','verified'].includes(run?.status)?run.status:'unknown',phase:['starting','waiting','reading','saving','verified'].includes(run?.phase)?run.phase:'unknown',cleanup:['pending','deleted','manual_cleanup_required','retained_for_recovery'].includes(run?.cleanup)?run.cleanup:'unknown',capUsd:amount(run?.capUsd),costUsd:amount(run?.costUsd),datasetTotal:count(run?.datasetTotal),savedRecords:count(run?.summary?.profileRecords),availableProfiles:count(run?.summary?.validProfileRecords),unavailableProfiles:count(run?.summary?.unavailableProfiles),reason:failureSnapshot('profiles',run?.failureReason).reason};
 }
 export function diagnosticSnapshot(row:Record<string,any>,operations:Record<string,any>[]){
  const checkpoint=row.checkpoint??{};
@@ -20,14 +20,14 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   id:row.id,status:state(row.status),createdAt:row.created_at,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,
   acquireState:['created','ready','completed','manual_check_required'].includes(checkpoint.status)?checkpoint.status:'unknown',
   acquisitionRecords:runs.length,acquisitionRunIds:runs.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
-  targetPeople:Array.isArray(checkpoint.names)?count(checkpoint.names.length):count(checkpoint.completionCounts?.people),savedProfiles:Array.isArray(checkpoint.profileInputs)?count(checkpoint.profileInputs.length):count(checkpoint.completionCounts?.profiles),
+  targetPeople:Array.isArray(checkpoint.names)?count(checkpoint.names.length):count(checkpoint.completionCounts?.people),savedProfiles:Array.isArray(checkpoint.profileInputs)?count(checkpoint.profileInputs.filter((p:any)=>!p.unavailable).length):count(checkpoint.completionCounts?.profiles),
   failure:checkpoint.failure?failureSnapshot(checkpoint.failure.stage,checkpoint.failure.reason):null,
   profileRuns:profiles.map(runSnapshot),acquisitionRuns:runs.map(runSnapshot),
   profileRecords:profiles.length,profileRunIds:profiles.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
   analyzedPeople:list(row.status==='completed'||analysisFinished?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>/^profile-readback-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>/^profile-(?:readback|retry)-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){

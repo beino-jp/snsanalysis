@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {query,db} from '../src/server/db';
 import {continuationPlan,continueLiveAcquisition} from '../src/server/live/continuation';
 import {stoppedAudienceFixture,stoppedOperations} from './fixtures/continuation';
+import {stoppedRetryFixture} from './fixtures/profile-retry';
 import {stoppedReadbackFixture} from './fixtures/profile-readback';
 describe.skipIf(process.env.RUN_DB_TESTS!=='true')('guarded continuation with a local database and fake workflow',()=>{
  const owner=`continuation-${randomUUID()}@example.test`;let row:any,previous:any;
@@ -40,19 +41,20 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('guarded continuation with a 
   await expect(continueLiveAcquisition(owner,row.id,plan.review,binding)).rejects.toThrow('RECOVERY_WORKFLOW_NOT_STOPPED');
   expect(create).not.toHaveBeenCalled();expect((await query('SELECT status FROM live_analyses WHERE id=$1',[row.id]))[0].status).toBe('manual_check_required');
  });
- it.each([false,true])('preserves saved profiles and the original batch intent while dispatching one readback workflow (lost response %s)',async lost=>{
-  const stopped=stoppedReadbackFixture();row.checkpoint=stopped.row.checkpoint;row.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${row.id}`;
+ it.each([['readback',false],['readback',true],['retry',false],['retry',true]] as const)('preserves saved profiles and intent while dispatching one %s workflow (lost response %s)',async(mode,lost)=>{
+  const stopped=mode==='retry'?stoppedRetryFixture():stoppedReadbackFixture();row.checkpoint=stopped.row.checkpoint;row.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${row.id}`;
+  if(mode==='retry')row.checkpoint.profileRepair.workflowId=`live-profile-repair-${row.id}`;
   await query('UPDATE live_analyses SET checkpoint=$2 WHERE id=$1',[row.id,JSON.stringify(row.checkpoint)]);
   await query('DELETE FROM live_operations WHERE analysis_id=$1',[row.id]);
   for(const op of stopped.operations)await query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[row.id,op.key,op.state]);
   const get=vi.fn(async(_id:string)=>({status:async()=>({status:'errored'})})),create=vi.fn(async()=>{if(lost)throw Error('fixture-lost-response');return {};});
   const review=continuationPlan(row,stopped.operations).review;
   await Promise.allSettled(Array.from({length:4},()=>continueLiveAcquisition(owner,row.id,review,{get,create})));
-  expect(create).toHaveBeenCalledExactlyOnceWith({id:`live-profile-repair-${row.id}`,params:{id:row.id}});expect(get.mock.calls.every(call=>call[0]===row.checkpoint.profileContinuation.workflowId)).toBe(true);
+  expect(create).toHaveBeenCalledExactlyOnceWith({id:mode==='retry'?`live-profile-format-${row.id}-26`:`live-profile-repair-${row.id}`,params:{id:row.id}});expect(get.mock.calls.every(call=>call[0]===(mode==='retry'?row.checkpoint.profileRepair.workflowId:row.checkpoint.profileContinuation.workflowId))).toBe(true);
   const current=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0];
-  expect(current.checkpoint.profileInputs).toEqual(row.checkpoint.profileInputs);expect(current.checkpoint.profileJournal).toEqual(row.checkpoint.profileJournal);
-  expect(current.checkpoint.profileRepair).toMatchObject({batch:2,dispatch:lost?'unknown':'confirmed'});
-  expect((await query("SELECT state FROM live_operations WHERE analysis_id=$1 AND key='profile-batch-2'",[row.id]))[0].state).toBe('started');
+  expect(current.checkpoint.profileInputs).toEqual(row.checkpoint.profileInputs);if(mode==='retry'){expect(current.checkpoint.profileJournal.runs).toEqual(row.checkpoint.profileJournal.runs.slice(0,26));expect(current.checkpoint.discardedProfileRuns).toEqual([row.checkpoint.profileJournal.runs[26]]);}else expect(current.checkpoint.profileJournal).toEqual(row.checkpoint.profileJournal);
+  expect(current.checkpoint[mode==='retry'?'profileFormatRecovery':'profileRepair']).toMatchObject({batch:mode==='retry'?26:2,dispatch:lost?'unknown':'confirmed'});
+  expect((await query("SELECT state FROM live_operations WHERE analysis_id=$1 AND key=$2",[row.id,mode==='retry'?'profile-batch-26':'profile-batch-2']))[0].state).toBe('started');
   expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0]).toEqual({spent_yen:20,reserved_yen:3000});
   await expect(continueLiveAcquisition(owner,row.id,review,{get,create})).rejects.toThrow('CONTINUATION_UNAVAILABLE');expect(create).toHaveBeenCalledTimes(1);
  });

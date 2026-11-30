@@ -1,4 +1,5 @@
 import {probeFailureReason} from './probe-failure.mjs';
+import {profileRecords} from './profile-records.mjs';
 export function probePlan(raw) {
   const u = new URL(raw);
   if (
@@ -227,10 +228,10 @@ export async function executeProbe(client, plan, journal, save, onItems) {
           if(!Number.isInteger(page.total)||page.total<0||page.total>step.limit)throw Error("取得件数が上限を超えたため停止");
           if((total!==undefined&&page.total!==total)||!Array.isArray(page.items)||page.items.length>limit||offset+page.items.length>page.total||(!page.items.length&&offset<page.total))throw Error('PROFILE_PAGINATION_INVALID');
           total=page.total;entry.datasetTotal=total;
-          summarize(page.items,step.key);
-          for(const item of page.items){const name=String(item.username).toLowerCase();if(!requested.has(name)||seen.has(name))throw Error('PROFILE_PAGINATION_INVALID');seen.add(name);}
+          const profiles=profileRecords(page.items,step.input.usernames,{complete:false});
+          for(const item of profiles.items){const name=item.username;if(!requested.has(name)||seen.has(name))throw Error('PROFILE_PAGINATION_INVALID');seen.add(name);}
           entry.phase="saving";await save();
-          if(onItems)await onItems(step.key,page.items);
+          if(onItems)await onItems(step.key,profiles.items);
           offset+=page.items.length;
           entry.summary={profileRecords:offset};entry.phase="reading";await save();
         }while(offset<total);
@@ -238,10 +239,11 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         const page=await client.dataset(run.defaultDatasetId).listItems({limit:step.limit+1,clean:true});
         if(page.total>step.limit||page.items.length>step.limit)throw Error("取得件数が上限を超えたため停止");
         entry.datasetTotal=page.total;
-        entry.summary=summarize(page.items,step.key);
+        const profiles=step.key==='profiles'?profileRecords(page.items,step.input.usernames):null;
+        entry.summary=profiles?profiles.summary:summarize(page.items,step.key);
         if(step.key==='likes'&&page.items.some(row=>row.sourceShortcode!==new URL(step.input.posts[0]).pathname.split('/')[2]))throw Error('LIKERS_SOURCE_MISMATCH');
         entry.phase="saving";await save();
-        if(onItems)await onItems(step.key,page.items);
+        if(onItems)await onItems(step.key,profiles?profiles.items:page.items);
       }
       entry.status="verified";entry.phase="verified";
     } catch(error){
@@ -252,7 +254,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         entry.status = "start_unknown";
         journal.status = "manual_check_required";
         await save();
-      } else if(step.key==='profiles'&&entry.phase==='saving'&&entry.status!=='verified'){
+      } else if(step.key==='profiles'&&['reading','saving'].includes(entry.phase)&&entry.status!=='verified'){
         // A failed local commit must not delete the only copy of its input.
         // Keep this completed run for one guarded readback, never another start.
         entry.cleanup='retained_for_recovery';journal.status='manual_check_required';await save();

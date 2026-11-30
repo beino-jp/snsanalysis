@@ -1,14 +1,16 @@
 import {afterAll,afterEach,describe,expect,it,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {query,db} from '../src/server/db';
-const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn(),client:null as any}));
+const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn(),client:null as any,retry:false,mixed:false}));
 vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:external.probe}));
 vi.mock('../src/server/live/apify-client',()=>({liveApifyClient:()=>external.client}));
 vi.mock('openai',()=>({default:class{chat={completions:{create:external.ai}};}}));
-import {reserveLive} from '../src/server/live/budget';
+import {reserveLive,ownedLive} from '../src/server/live/budget';
 import {runLiveStage,stopLive} from '../src/server/live/pipeline';
 import {liveView} from '../src/server/live/view';
 import {ICE_CAMPAIGN_BRIEF} from '../src/domain/live-campaign';
+import {profileRecords} from '../scripts/lib/profile-records.mjs';
+import {stoppedRetryFixture} from './fixtures/profile-retry';
 import {stoppedReadbackFixture} from './fixtures/profile-readback';
 import {stoppedAudienceFixture,stoppedOperations} from './fixtures/continuation';
 import {continuationPlan,continueLiveAcquisition} from '../src/server/live/continuation';
@@ -19,6 +21,8 @@ function fakeServices(batchSizes:number[],profilesOnly=false){
     else if(step.key==='comments'){items=Array.from({length:20},(_,i)=>({ownerUsername:`comment_${i}`,ownerId:String(i+10),text:'fixture'}));summary={commentRecords:20,uniqueCommenters:20};costUsd=0.01;}
     else if(step.key==='likes'){expect(step.limit).toBe(1000);expect(step.cap).toBe(1.32);items=Array.from({length:1000},(_,i)=>({username:`like_${i}`,userId:String(i+100)}));summary={likerRecords:1000};costUsd=1.3015;}
     else{batchSizes.push(step.input.usernames.length);expect(step.input.usernames.length).toBeLessThanOrEqual(20);costUsd=step.input.usernames.length*0.0026;expect(step.cap).toBeGreaterThanOrEqual(costUsd-1e-9);summary={};items=step.input.usernames.map((username:string)=>({username,private:username!=='comment_0',biography:username==='comment_0'?'女性。25歳。アイススケートが好きです。':'PRIVATE_TEXT_MUST_NOT_BE_RETAINED',latestPosts:[]}));}
+    if(step.key==='profiles'&&external.mixed){items[items.length-1]={inputUrl:`https://www.instagram.com/${items[items.length-1].username}/`,error:'not_found',biography:'PRIVATE_TEXT_MUST_NOT_BE_RETAINED'};items[items.length-2]={inputUrl:`https://www.instagram.com/${items[items.length-2].username}/`,error:{type:'not_found'},biography:'PRIVATE_TEXT_MUST_NOT_BE_RETAINED'};items[items.length-3]={username:null};const page=profileRecords(items,step.input.usernames);items=page.items;summary=page.summary;}
+    if(step.key==='profiles'&&external.retry&&batchSizes.length===1){items[0]={inputUrl:`https://www.instagram.com/${items[0].username}/`,error:'not_found'};items=profileRecords(items,step.input.usernames).items;}
     await onItems(step.key,items);journal.runs.push({key:step.key,capUsd:step.cap,actor:step.actor,status:'verified',cleanup:'deleted',costUsd,summary});await save();
    }journal.status='completed';await save();
   });
@@ -29,9 +33,10 @@ function fakeServices(batchSizes:number[],profilesOnly=false){
    return {usage:{prompt_tokens:500,completion_tokens:400},choices:[{finish_reason:'stop',message:{content:JSON.stringify({person:{username:'comment_0',status:'analyzed',gender:{value:'女性',confidence:0.9,reason:'本人記述',evidence:['女性']},age:{value:'20代',confidence:0.9,reason:'本人記述',evidence:['25歳']},interests:[{value:'アイススケート',confidence:0.9,reason:'本人記述',evidence:['アイススケートが好きです']}],description:''},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c2'?'unknown':'match',evidence:c.id==='c2'?[]:[{sourceIndex:0,quote:'アイススケートが好きです'}]}))})}}]};
   });
 }
-afterEach(()=>vi.unstubAllEnvs());
+afterEach(()=>{vi.unstubAllEnvs();external.mixed=false;external.retry=false;});
 describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with isolated fake services',()=>{
- it('finishes 1000 likers and 20 commenters with bounded profile batches, grounded demographics, no private text and one settlement',async()=>{
+ it('finishes 1020 targets with unavailable, missing and differently formatted errors in every batch, without inferring their demographics or stopping other users',async()=>{
+  external.mixed=true;
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
   const owner=`expanded-${randomUUID()}@example.test`,url='https://www.instagram.com/p/FIXTURE_ONLY/',requestKey=randomUUID();
   const period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
@@ -48,6 +53,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    await runLiveStage(id,'finish');await runLiveStage(id,'finish');
    const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],result=liveView(row).report!;
    expect(row.status).toBe('completed');expect(row.ceiling_yen).toBe(3000);expect(row.actual_yen).toBeLessThan(3000);expect(row.checkpoint).toEqual({});
+   expect(result.profileCoverage).toEqual({requested:1020,received:867,unavailable:153});expect(result.privatePeople).toBe(866);expect(result.insufficientPeople).toBe(153);
    expect(result.analyzedPeople).toBe(1020);expect(result.engagement).toMatchObject({likerLimit:1000,identifiedLikers:1000,commentPeople:20,bothPeople:0});
    expect(result.gender).toEqual({女性:1,不明:1019});expect(result.age).toEqual({'20代':1,不明:1019});
    expect(result.campaign?.criteria.map(c=>c.matched)).toEqual([1,0,0]);expect(result.cohorts?.likes.gender).toEqual({不明:1000});
@@ -58,11 +64,12 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    if(previous)await query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[period,previous.spent_yen,previous.reserved_yen]);else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   }
  },120000);
- it.each(['initial','readback'])('continues 1009 previously acquired identities through %s without reacquisition and retains the uncertain charge reservation',async mode=>{
+ it.each(['initial','readback','retry'])('continues 1009 previously acquired identities through %s without reacquisition and retains the uncertain charge reservation',async mode=>{
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
-  external.probe.mockClear();external.ai.mockClear();
-  const stopped=stoppedReadbackFixture(),row:any={...(mode==='readback'?stopped.row:stoppedAudienceFixture()),id:randomUUID(),owner_email:`continue-pipeline-${randomUUID()}@example.test`},batchSizes:number[]=[],ops=mode==='readback'?stopped.operations:stoppedOperations;
-  if(mode==='readback')row.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${row.id}`;
+  external.probe.mockClear();external.ai.mockClear();external.retry=mode==='retry';
+  const stopped=mode==='retry'?stoppedRetryFixture():stoppedReadbackFixture(),row:any={...(mode!=='initial'?stopped.row:stoppedAudienceFixture()),id:randomUUID(),owner_email:`continue-pipeline-${randomUUID()}@example.test`},batchSizes:number[]=[],ops=mode!=='initial'?stopped.operations:stoppedOperations;
+  if(mode!=='initial')row.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${row.id}`;
+  if(mode==='retry')row.checkpoint.profileRepair.workflowId=`live-profile-repair-${row.id}`;
   const read=vi.fn(async()=>({total:19,items:row.checkpoint.names.slice(40,59).map((username:string)=>({username,private:true}))})),deleted=vi.fn(async()=>{});
   external.client={run:(id:string)=>({get:async()=>({id,status:'SUCCEEDED',usageTotalUsd:0.0494,pricingInfo:{pricingModel:'PAY_PER_EVENT'},defaultDatasetId:'fixture-only-dataset'}),delete:deleted}),dataset:()=>({listItems:read,delete:deleted})};
   const previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
@@ -77,15 +84,17 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
    expect(external.probe).not.toHaveBeenCalled();
    for(let batch=0;batch<51;batch++){await runLiveStage(row.id,`profile-batch-${batch}`);await runLiveStage(row.id,`profile-batch-${batch}`);}
    await runLiveStage(row.id,'profile-finish');
+   const progress=(await ownedLive(row.owner_email,row.id))[0];expect(progress.profiles_received).toBe(mode==='retry'?983:mode==='readback'?1006:1009);
    expect((await query('SELECT checkpoint FROM live_analyses WHERE id=$1',[row.id]))[0].checkpoint.profilePreflightPeople).toBe(1009);
    for(let index=0;index<1009;index++)await runLiveStage(row.id,index);
    await runLiveStage(row.id,'finish');await runLiveStage(row.id,'finish');await runLiveStage(row.id,'acquire');
    const done=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0],view=liveView(done);
-   expect(batchSizes).toEqual([...Array(mode==='readback'?47:50).fill(20),9]);expect(external.probe).toHaveBeenCalledTimes(mode==='readback'?48:51);
+   expect(batchSizes).toEqual([...Array(mode==='retry'?24:mode==='readback'?47:50).fill(20),9]);expect(external.probe).toHaveBeenCalledTimes(mode==='retry'?25:mode==='readback'?48:51);
    expect(read).toHaveBeenCalledTimes(mode==='readback'?1:0);expect(deleted).toHaveBeenCalledTimes(mode==='readback'?2:0);
    if(mode==='readback')expect((await query("SELECT state FROM live_operations WHERE analysis_id=$1 AND key='profile-batch-2'",[row.id]))[0].state).toBe('completed');
    expect(external.ai).toHaveBeenCalledTimes(1);
    expect(done.status).toBe('manual_check_required');expect(done.actual_yen).toBeNull();expect(done.cost_usd).toBeNull();expect(done.report.totalCostUsd).toBeUndefined();expect(done.report.knownCostUsd).toBeGreaterThan(0);expect(done.report.unconfirmedCostCeilingUsd).toBe(1.3);
+   if(mode==='retry'){expect(view.report?.profileCoverage).toEqual({requested:1009,received:983,unavailable:26});expect(done.checkpoint.discardedProfileRuns).toHaveLength(1);expect(done.report.knownCostUsd).toBeCloseTo(done.checkpoint.profileJournal.runs.reduce((n:number,r:any)=>n+r.costUsd,0)+0.0364+row.checkpoint.runs.reduce((n:number,r:any)=>n+r.costUsd,0)+done.checkpoint.aiCostUsd);}
    expect(view.status).toBe('completed');expect(view.error).toBeNull();expect(view.report?.analyzedPeople).toBe(1009);expect(view.report?.gender).toEqual({不明:1008,女性:1});expect(view.report?.engagement).toMatchObject({identifiedLikers:1000,commentPeople:15,bothPeople:6});
    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0]).toEqual({spent_yen:20,reserved_yen:3000});
    expect(JSON.stringify(view)).not.toMatch(/PRIVATE_TEXT|comment_0|fixture-only-prior-run|unconfirmedCost/);
@@ -97,7 +106,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('expanded acquisition with is
 
  it('keeps the full source text but stops before AI when a recovered profile exceeds its preflight token budget',async()=>{
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
-  external.probe.mockClear();external.ai.mockClear();
+  external.probe.mockClear();external.ai.mockClear();external.retry=false;
   const row={...stoppedAudienceFixture(),id:randomUUID(),owner_email:`continue-large-${randomUUID()}@example.test`};
   const previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
   await query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[row.period]);
