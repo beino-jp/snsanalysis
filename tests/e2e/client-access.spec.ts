@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const owner='client-fixture@example.test',peer='peer-fixture@example.test';
@@ -62,4 +63,17 @@ test('expired sessions and foreign origins are rejected before creating an analy
  expect(denied.ok()).toBe(false);
  const db=database();await db.connect();
  try{expect((await db.query('SELECT id FROM live_analyses WHERE request_key=$1',[requestKey])).rows).toEqual([]);}finally{await db.end();}
+});
+
+test('expanded quote checks the migrated database and budget without creating a reservation or starting a provider',async({context,baseURL})=>{
+ await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ const db=database();await db.connect();
+ try{
+  const before=(await db.query('SELECT period,spent_yen,reserved_yen FROM live_budget_months ORDER BY period')).rows;
+  const response=await context.request.post('/api/live-analyses/quote',{headers:{origin:'https://test.example.test'},data:{url:'https://www.instagram.com/p/CLIENT_FIXTURE_QUOTE/',campaignBrief:ICE_CAMPAIGN_BRIEF}});
+  expect(response.ok()).toBe(true);const quote=await response.json();
+  expect(quote).toMatchObject({scopeMode:'available_likes',estimatedYen:2989,ceilingYen:3000,monthlyApiBudgetYen:15000,canStart:true});
+  expect((await db.query('SELECT period,spent_yen,reserved_yen FROM live_budget_months ORDER BY period')).rows).toEqual(before);
+  expect((await db.query('SELECT id FROM live_analyses WHERE url=$1',['https://www.instagram.com/p/CLIENT_FIXTURE_QUOTE/'])).rows).toEqual([]);
+ }finally{await db.end();}
 });

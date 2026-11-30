@@ -39,3 +39,10 @@ it('groups display aliases per person and keeps unfamiliar categories without in
  expect(result.report?.interests).toContainEqual({label:'custom hobby',count:1});
  expect(result.report?.interests[0]).toEqual({label:'犬好き',count:2});
 });
+it('returns only persisted numeric progress, never checkpoint data, and bounds expanded totals',()=>{
+ const row={status:'analyzing',target_people:1020,processed_people:300,checkpoint:{names:['PRIVATE_NAME'],pendingResponse:'PRIVATE_RESPONSE'}};
+ expect(liveView(row).progress).toEqual({completed:300,total:1020});
+ expect(JSON.stringify(liveView(row))).not.toMatch(/PRIVATE_NAME|PRIVATE_RESPONSE/);
+ expect(liveView({...row,processed_people:1021}).progress).toBeUndefined();
+ expect(liveView({...row,target_people:1021}).progress).toBeUndefined();
+});

@@ -49,3 +49,10 @@ it('rejects an oversized delivered page even when the provider total header unde
  await expect(executeProbe(fake.client,{...plan,steps:[step]},{runs:[]},async()=>{},saveIdentities)).rejects.toThrow('取得件数が上限を超えたため停止');
  expect(saveIdentities).not.toHaveBeenCalled();expect(fake.removed).toContain('dataset');
 });
+it('expands only the reviewed available-list limit to 1000 with a matching bounded fee',()=>{
+ const expanded=engagementPlan('https://www.instagram.com/p/FIXTURE_ONLY/',true),large=expanded.steps[2];
+ expect(large.limit).toBe(1000);expect(large.cap).toBe(1.32);expect(expanded.maxChargeUsd).toBe(1.42);
+ expect(validatePricing(actor,large)).toBeTruthy();expect(validateBuild(build,large)).toBe('1.0.27');
+ expect(()=>validateBuild(build,{...large,limit:1001,input:{...large.input,resultsLimit:1001}})).toThrow();
+ expect(()=>validateBuild(build,{...large,limit:21,input:{...large.input,resultsLimit:21}})).toThrow();
+});

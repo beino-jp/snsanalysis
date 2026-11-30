@@ -6,7 +6,7 @@ import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
-type Quote={estimatedYen:number;estimateLimitYen:number;scopeMode?:'comments'|'comments_and_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
+type Quote={unavailableReason?:'preparing'|null;estimatedYen:number;estimateLimitYen:number;scopeMode?:'comments'|'comments_and_likes'|'available_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
  if(response.status===401){location.href='/login';throw Error('ログインし直してください。');}
@@ -47,7 +47,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
    const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
    if(!Number.isFinite(quote.estimatedYen)||quote.estimatedYen<0)throw Error('分析に必要な設定を確認できませんでした。時間をおいてお試しください。');
    if(quote.estimatedYen>3000)throw Error('推定費用が3,000円を超えるため、この分析は開始できません。');
-   if(quote.canStart===false)throw Error('現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
+   if(quote.canStart===false)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
    key.current=crypto.randomUUID();submitted=true;
    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
    setSelected(result.id);
@@ -79,7 +79,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <p className="form-hint">プロフィールURLではなく、分析したい投稿のURLを貼り付けてください。</p>
      <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={10} maxLength={1500} required disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="案件の目的、届けたい人、商品・体験の特徴などを文章で入力してください。"/>
      <p className="form-hint">今回のアイススケート案件の要件を入力済みです。別の案件では、この文章を変更してください。</p>
-     <p className="analysis-scope-note">いいね最大20人・コメント最大20件から、重複と投稿者本人を除いた最大40人を分析します。公開記述がなければ不明とし、取得できた一部の人について結果を表示します。</p>
+     <p className="analysis-scope-note">取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。重複と投稿者本人を除き、公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
      <button className="btn primary" disabled={!enabled||busy||startUncertain||!url.trim()||brief.trim().length<10}>{busy?'分析を受け付けています…':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
@@ -91,7 +91,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
     {loading?<p className="analysis-empty">分析の履歴を読み込み中…</p>:!rows.length?!historyError&&<div className="analysis-empty"><span><Users size={30}/></span><h3>最初の投稿を分析してみましょう</h3><p>投稿URLを登録すると、分析の進み具合と結果がここに表示されます。</p>{historyOnly&&<a href="/analyze" className="btn primary">投稿を分析する<ArrowRight size={16}/></a>}</div>:<>
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url">{current.url}</p>
-     <AnalysisProgress status={current.status} error={current.error}/>
+     <AnalysisProgress status={current.status} error={current.error} progress={current.progress}/>
      {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} actualYen={current.actualYen}/>}
     </>}
    </section>

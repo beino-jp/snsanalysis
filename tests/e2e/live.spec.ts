@@ -21,8 +21,8 @@ for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`UR
   // All paid-facing API calls are intercepted. No real provider is contacted by this test.
   await page.route('**/api/live-analyses**',async route=>{
     const r=route.request();
-    if(r.url().endsWith('/quote'))return route.fulfill({json:{scopeMode:'comments_and_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});
-    if(r.method()==='POST'){expect(r.postDataJSON().scopeMode).toBe('comments_and_likes');starts++;started=true;return route.fulfill({json:{id:'fixture-analysis'}});}
+    if(r.url().endsWith('/quote'))return route.fulfill({json:{scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});
+    if(r.method()==='POST'){expect(r.postDataJSON().scopeMode).toBe('available_likes');starts++;started=true;return route.fulfill({json:{id:'fixture-analysis'}});}
     return route.fulfill({json:started?[{id:'fixture-analysis',url:'https://www.instagram.com/p/FIXTURE_ONLY/',status:'completed',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,actualYen:11,costUsd:0.0352,error:null,createdAt:'2026-11-27T10:00:00Z',report:{displayedLikes:100,displayedComments:50,commentRecords:3,uniqueCommenters:3,analyzedPeople:2,gender:{'不明':2},age:{'不明':2},interestPeople:1,interests:[{label:'旅行',count:1}],privatePeople:1,insufficientPeople:0}}]:[]});
   });
   await page.goto('/analyze');
@@ -33,9 +33,9 @@ for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`UR
   await page.getByRole('button',{name:'この案件で分析する'}).click();
   await expect(page.getByRole('status')).toHaveText('分析完了');
   const results=page.getByRole('region',{name:'分析結果'});
-  await expect(results.getByRole('heading',{name:'公開情報で分かった範囲'})).toBeVisible();
+  await expect(results.getByRole('heading',{name:'性別・年代'})).toBeVisible();
   await expect(results.getByText('旅行',{exact:true})).toBeVisible();
-  await expect(results.getByText('年代の根拠あり')).toBeVisible();
+  await expect(results.getByText('年代を確認できた人')).toBeVisible();
   await expect(results.getByText('今回の利用額（円換算目安）')).toHaveCount(0);
   expect(starts).toBe(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

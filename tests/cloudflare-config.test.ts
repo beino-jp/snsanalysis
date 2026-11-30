@@ -9,7 +9,7 @@ it('isolates the new worker and rejects unrelated routes, public previews and em
 });
 it('keeps prepared provider keys from enabling live runs and rejects unreviewed budgets or prices',()=>{
  const config=JSON.parse(readFileSync('wrangler.json','utf8'));
- expect(config.vars.LIVE_MONTHLY_API_BUDGET_YEN).toBe('600');
+ expect(config.vars.LIVE_MONTHLY_API_BUDGET_YEN).toBe('15000');
  expect(config.vars).not.toHaveProperty('LIVE_ANALYSIS_ENABLED');
  try{
   for(const [key,value]of Object.entries(config.vars))vi.stubEnv(key,value as string);

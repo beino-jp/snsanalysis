@@ -115,7 +115,10 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  const result=page.getByRole('region',{name:'分析結果'});
  await expect(result.getByRole('button',{name:'全体（重複を除く）3人'})).toHaveAttribute('aria-pressed','true');
  const travel=result.getByRole('region',{name:'旅行・お出かけ'});
- await expect(travel.getByText('この分野の関心が分かった人')).toBeVisible();
+ await expect(travel.getByRole('heading',{name:'旅行・お出かけ'})).toBeVisible();
+ await expect(result.getByText('案件別評価は未実施')).toBeVisible();
+ await expect(result.locator('table')).toHaveCount(2);
+ await expect(result.getByText('判断できない',{exact:true}).first()).not.toBeVisible();
  await expect(travel.getByText('京都旅行',{exact:true})).not.toBeVisible();
  await travel.getByText('具体的な関心を見る').click();await expect(travel.getByText('京都旅行',{exact:true})).toBeVisible();
  await result.getByRole('button',{name:'いいねした人2人'}).click();
@@ -128,4 +131,13 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  await page.getByLabel('表示する分析').selectOption('legacy-fixture');
  await expect(result.getByText('この結果はコメントした人のみの分析です。',{exact:false})).toBeVisible();
  await expect(result.getByRole('button',{name:/いいねした人/})).toHaveCount(0);expect(mutations).toBe(0);
+});
+test('large-audience progress uses persisted counts and never advances by elapsed time alone',async({page})=>{
+ await page.clock.install();let completed=300;
+ await page.route('**/api/live-analyses',route=>route.fulfill({json:[{...customerViewFixture('2026-11-27T10:00:00Z'),status:'analyzing',report:null,progress:{completed,total:1020}}]}));
+ await page.goto('/analyze/history');
+ const bar=page.getByRole('progressbar',{name:'ユーザー判定の進み具合'});
+ await expect(bar).toHaveAttribute('max','1020');await expect(bar).toHaveAttribute('value','300');
+ await page.clock.fastForward(20000);await expect(bar).toHaveAttribute('value','300');
+ completed=301;await page.getByRole('button',{name:'状態を更新'}).click();await expect(bar).toHaveAttribute('value','301');
 });
