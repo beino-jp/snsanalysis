@@ -147,3 +147,17 @@ test('verified results remain visible to the owner while an unknown earlier fee 
   expect((await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
 });
+
+test('admin can read the failed AI HTTP category and restart registration without exposing bodies or changing the stopped analysis',async({page,context,baseURL})=>{
+ const {row,operations}=stoppedAiFixture(),id=randomUUID(),db=database();await db.connect();
+ row.checkpoint.failure={stage:'144',reason:'PROVIDER_HTTP_400',recordedAt:'2026-11-30T13:00:00.000Z',provider:{service:'openai',category:'BadRequestError',status:400,code:'invalid_json_schema',param:'response_format',requestId:'req_fixture',body:'PRIVATE_ERROR_BODY',headers:{authorization:'PRIVATE_ERROR_KEY'}}};row.checkpoint.aiContinuation={index:144,dispatch:'confirmed',workflowId:'PRIVATE_WORKFLOW'};
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[id,'admin-fixture@example.test',randomUUID(),row.url,period,JSON.stringify(row.checkpoint)]);
+  for(const op of operations)await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[id,op.key,op.state]);
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows;
+  await page.goto('/admin/live-status');await expect(page.getByText(/AI接続の診断：BadRequestError ／ HTTP：400 ／ コード：invalid_json_schema ／ 項目：response_format/)).toBeVisible();await expect(page.getByText('AI続行の登録：confirmed ／ 開始位置：145人目')).toBeVisible();await expect(page.getByText(/停止記録の日時：/)).toBeVisible();
+  expect(await page.content()).not.toMatch(/PRIVATE_ERROR|PRIVATE_WORKFLOW/);await expect(page.getByRole('button',{name:'取得済みの対象から分析を続ける',exact:true})).toHaveCount(0);
+  await page.reload();expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});

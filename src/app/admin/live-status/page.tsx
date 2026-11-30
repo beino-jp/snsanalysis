@@ -29,6 +29,9 @@ export default async function LiveStatus(){
    <h3>保存済みの取得状況</h3>
    <p>取得済みの分析対象：{record.targetPeople??'不明'}人 ／ 保存済みプロフィール：{record.savedProfiles??'不明'}人</p>
    {record.failure&&<p>停止した段階：{record.failure.stage} ／ 理由コード：{record.failure.reason}</p>}
+   {record.failureRecordedAt&&<p>停止記録の日時：{new Date(record.failureRecordedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</p>}
+   {record.failure?.provider&&<p>AI接続の診断：{record.failure.provider.category} ／ HTTP：{record.failure.provider.status??'応答なし'} ／ コード：{record.failure.provider.code??'未記録'} ／ 項目：{record.failure.provider.param??'未記録'}{record.failure.provider.requestId&&<> ／ リクエストID：{record.failure.provider.requestId}</>}</p>}
+   {record.aiContinuation&&<p>AI続行の登録：{record.aiContinuation.dispatch} ／ 開始位置：{record.aiContinuation.index+1}人目</p>}
    {record.profileRuns.map(run=><div key={run.batch} className="panel live-card">
     <h4>プロフィール取得 {run.batch}件目</h4>
     <p>保存時の実行状態：{run.status} ／ 処理位置：{run.phase}</p>

@@ -1,3 +1,4 @@
+import {validAiText} from './ai-response-text';
 import OpenAI from 'openai';
 import {aiRemainingEstimate,AI_RETRY_OUTPUT_TOKENS} from './ai-budget';
 import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
@@ -24,7 +25,8 @@ export async function personAi(options:Options){
    const ai=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:60000});
    response=await ai.chat.completions.create({model:'gpt-4.1-mini',store:false,max_completion_tokens:limit,temperature:0,...prompt.formatted});
    const choice=response.choices?.[0];
-   state.pendingResponse={operation:prompt.name,index,attempt,outputLimit:limit,content:choice?.message.content??null,finishReason:choice?.finish_reason??null,refused:!!choice?.message.refusal,costAccounted:false};
+   const content=choice?.message.content??null,contentValid=validAiText(content);
+   state.pendingResponse={operation:prompt.name,index,attempt,outputLimit:limit,content:contentValid?content:null,contentInvalid:!contentValid,finishReason:choice?.finish_reason??null,refused:!!choice?.message.refusal,costAccounted:false};
    await save();
    const usage=response.usage;
    if(!usage||![usage.prompt_tokens,usage.completion_tokens].every(n=>Number.isInteger(n)&&n>=0))throw Error('COST_UNKNOWN');
@@ -39,7 +41,7 @@ export async function personAi(options:Options){
   const pending=state.pendingResponse;
   if(pending.refused||pending.finishReason==='content_filter')return issue('refused',attempt+1);
   if(pending.finishReason==='stop'){
-   try{return prompt.decode(JSON.parse(pending.content??''));}
+   try{const raw=JSON.parse(pending.content??'');if(pending.contentInvalid||!validAiText(raw))throw Error('AI_RESPONSE_TEXT_INVALID');return prompt.decode(raw);}
    catch{/* A known-cost invalid structured response may use one larger retry. */}
   }else if(pending.finishReason!=='length')return issue('incomplete',attempt+1);
   if(attempt===1||first===AI_RETRY_OUTPUT_TOKENS)return issue('incomplete',attempt+1);

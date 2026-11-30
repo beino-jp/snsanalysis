@@ -1,4 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
+import OpenAI from 'openai';
 const f=vi.hoisted(()=>({query:vi.fn()}));
 vi.mock('../src/server/db',()=>({query:f.query}));
 import {liveFailureReason,reportLiveFailure,recordLiveFailure,failureSnapshot} from '../src/server/live/failure';
@@ -21,6 +22,21 @@ it('classifies only fixed Actor errors and timeout codes and stores a sanitized 
  expect(liveFailureReason({code:'ECONNABORTED',message:'private-provider-body'})).toBe('PROVIDER_REQUEST_TIMEOUT');
  expect(failureSnapshot('private-stage','private-message')).toEqual({stage:'unknown',reason:'UNCLASSIFIED'});
  await recordLiveFailure('fixture-id','profiles',{statusCode:503,message:'private-body',response:{token:'private-token'}});
- expect(f.query).toHaveBeenCalledWith(expect.stringContaining('jsonb_set'),['fixture-id',JSON.stringify({stage:'profiles',reason:'PROVIDER_HTTP_503'})]);
+ expect(f.query.mock.calls.at(-1)?.[0]).toContain('jsonb_set');expect(JSON.parse(f.query.mock.calls.at(-1)?.[1][1])).toEqual({stage:'profiles',reason:'PROVIDER_HTTP_503',recordedAt:expect.stringMatching(/^\d{4}-/)});
  expect(JSON.stringify(f.query.mock.calls)).not.toContain('private-');
+});
+it.each([400,401,429,500])('preserves the HTTP %s status from the real OpenAI SDK error without saving its body',status=>{
+ const error=OpenAI.APIError.generate(status,{error:{code:'invalid_json_schema',param:'response_format',type:'invalid_request_error',message:'PRIVATE_PROVIDER_BODY'}},'PRIVATE_PROVIDER_BODY',new Headers({'x-request-id':'req_fixture'}));
+ expect(liveFailureReason(error)).toBe(`PROVIDER_HTTP_${status}`);
+});
+
+it('records the actual SDK category and safe schema rejection metadata but never the provider body',async()=>{
+ const error=OpenAI.APIError.generate(400,{error:{code:'invalid_json_schema',param:'response_format',message:'PRIVATE_BODY'}},'PRIVATE_BODY',new Headers({'x-request-id':'req_fixture'}));
+ await recordLiveFailure('fixture-id','144',error);
+ const snapshot=JSON.parse(f.query.mock.calls.at(-1)?.[1][1]);expect(snapshot).toMatchObject({stage:'144',reason:'PROVIDER_HTTP_400',provider:{service:'openai',category:'BadRequestError',status:400,code:'invalid_json_schema',param:'response_format',requestId:'req_fixture'}});expect(JSON.stringify(snapshot)).not.toContain('PRIVATE_');
+ expect(failureSnapshot('144','PROVIDER_HTTP_400',{service:'openai',category:'BadRequestError',code:'PRIVATE_BODY',param:'PRIVATE_KEY',requestId:'sk-private-key',message:'PRIVATE_TEXT'})).toEqual({stage:'144',reason:'PROVIDER_HTTP_400',provider:{service:'openai',category:'BadRequestError'}});
+});
+it('distinguishes a real SDK timeout or connection failure from an incomplete model response',()=>{
+ expect(liveFailureReason(new OpenAI.APIConnectionTimeoutError())).toBe('AI_REQUEST_TIMEOUT');
+ expect(liveFailureReason(new OpenAI.APIConnectionError({message:'PRIVATE_NETWORK_RESPONSE'}))).toBe('AI_CONNECTION_FAILED');
 });

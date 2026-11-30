@@ -36,3 +36,8 @@ it('does not display missing or malformed saved counts as confirmed zero and str
  expect(snapshot.targetPeople).toBeNull();expect(snapshot.savedProfiles).toBeNull();expect(snapshot.profileRuns[0].savedRecords).toBeNull();
  expect(snapshot.failure).toEqual({stage:'unknown',reason:'UNCLASSIFIED'});expect(JSON.stringify(snapshot)).not.toContain('private-');
 });
+it('shows safe provider metadata, the failure time and continuation state without exposing the request or raw response',()=>{
+ const failure={stage:'144',reason:'PROVIDER_HTTP_400',recordedAt:'2026-11-30T13:00:00.000Z',provider:{service:'openai',category:'BadRequestError',status:400,code:'invalid_json_schema',param:'response_format',requestId:'req_fixture',body:'PRIVATE_BODY',headers:{authorization:'PRIVATE_KEY'}}};
+ const result=diagnosticSnapshot({checkpoint:{failure,aiContinuation:{index:144,dispatch:'confirmed',workflowId:'PRIVATE_WORKFLOW'},pendingResponse:{operation:'campaign_person',content:'PRIVATE_RESPONSE'}}},[]);
+ expect(result.failure).toEqual({stage:'144',reason:'PROVIDER_HTTP_400',provider:{service:'openai',category:'BadRequestError',status:400,code:'invalid_json_schema',param:'response_format',requestId:'req_fixture'}});expect(result.failureRecordedAt).toBe('2026-11-30T13:00:00.000Z');expect(result.aiContinuation).toEqual({index:144,dispatch:'confirmed'});expect(JSON.stringify(result)).not.toContain('PRIVATE_');
+});

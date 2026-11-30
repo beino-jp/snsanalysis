@@ -15,7 +15,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('retained AI continuation wit
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
   const {row,operations}=stoppedAiFixture(),oldId=row.id;row.id=randomUUID();row.owner_email=`ai-${randomUUID()}@example.test`;
   for(const key of ['profileContinuation','profileRepair','profileFormatRecovery'])row.checkpoint[key].workflowId=row.checkpoint[key].workflowId.replace(oldId,row.id);
-  for(let i=145;i<=148;i++)Object.assign(row.checkpoint.profileInputs.find((p:any)=>p.username===row.checkpoint.names[i]),{private:false,biography:'女性。25歳。アイススケートが好きです。'});
+  for(let i=145;i<=151;i++)Object.assign(row.checkpoint.profileInputs.find((p:any)=>p.username===row.checkpoint.names[i]),{private:false,biography:'女性。25歳。アイススケートが好きです。'});
   const cp=structuredClone(row.checkpoint),previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[row.period]))[0];
   await query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[row.period]);
   await query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[row.id,row.owner_email,randomUUID(),row.url,row.period,JSON.stringify(cp)]);
@@ -23,10 +23,14 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('retained AI continuation wit
   const get=vi.fn(async(_id:string)=>({status:async()=>({status:'errored'})})),create=vi.fn(async()=>{if(lost)throw Error('fixture lost dispatch');return {};});
   const calls=new Map<string,number>(),costs:number[]=[];
   external.ai.mockImplementation(async request=>{
-   const payload=JSON.parse(request.messages[1].content),index=cp.names.indexOf(payload.username),attempt=(calls.get(payload.username)??0)+1;calls.set(payload.username,attempt);expect(index).toBeGreaterThanOrEqual(144);expect(index).toBeLessThanOrEqual(148);
+   const payload=JSON.parse(request.messages[1].content),index=cp.names.indexOf(payload.username),attempt=(calls.get(payload.username)??0)+1;calls.set(payload.username,attempt);expect(index).toBeGreaterThanOrEqual(144);expect(index).toBeLessThanOrEqual(151);
    expect(request.max_completion_tokens).toBe(index===144||attempt===2?3200:1600);
    const finish=index===146||index===145&&attempt===1?'length':index===147?'content_filter':'stop',tokens=finish==='length'?request.max_completion_tokens:400;costs.push((500*.4+tokens*1.6)/1e6);
-   return {usage:{prompt_tokens:500,completion_tokens:tokens},choices:[{finish_reason:finish,message:{content:JSON.stringify({person:{gender:{value:'女性',confidence:.9,quote:'女性'},age:{value:'20代',confidence:.9,quote:'25歳'},interests:[{value:'アイススケート',confidence:.9,quote:'アイススケートが好きです'}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c1'?'match':'unknown',sourceIndex:c.id==='c1'?0:null,quote:c.id==='c1'?'アイススケートが好きです':null}))})}}]};
+   const invalidText=index===149&&attempt===1,invalidLabel=index===150;
+   const result={usage:{prompt_tokens:500,completion_tokens:tokens},choices:[{finish_reason:finish,message:{content:JSON.stringify({person:{gender:{value:'女性',confidence:.9,quote:'女性'},age:{value:'20代',confidence:.9,quote:'25歳'},interests:[{value:'アイススケート',confidence:.9,quote:'アイススケートが好きです'}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:c.id==='c1'?'match':'unknown',sourceIndex:c.id==='c1'?0:null,quote:c.id==='c1'?'アイススケートが好きです':null}))})}}]};
+   if(invalidText)result.choices[0].message.content='\u0000';
+   if(invalidLabel){const content=JSON.parse(result.choices[0].message.content);content.person.interests[0].value='アイス\ud800スケート';result.choices[0].message.content=JSON.stringify(content);}
+   return result;
   });
   try{
    const plan=continuationPlan(row,operations),attempts=await Promise.allSettled(Array.from({length:4},()=>continueLiveAcquisition(row.owner_email,row.id,plan.review,{get,create})));
@@ -40,8 +44,8 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('retained AI continuation wit
     await runLiveStage(row.id,'finish');await runLiveStage(row.id,'finish');
     const finished=(await query('SELECT * FROM live_analyses WHERE id=$1',[row.id]))[0],view=liveView(finished);
     expect(finished.report.audience.people.slice(0,144)).toEqual(cp.audience.people);expect(finished.report.audience.people).toHaveLength(1009);expect(finished.report.campaignAssessment.people.slice(0,144)).toEqual(cp.campaign.people);
-    expect(external.probe).not.toHaveBeenCalled();expect(external.ai).toHaveBeenCalledTimes(7);
-    expect(finished.status).toBe('manual_check_required');expect(finished.actual_yen).toBeNull();expect(finished.cost_usd).toBeNull();expect(view.status).toBe('completed');expect(view.report?.profileCoverage).toEqual({requested:1009,received:959,unavailable:50});expect(view.report?.gender).toEqual({女性:4,不明:1005});expect(view.report?.aiQuality).toEqual({retried:3,incomplete:2,refused:1});
+    expect(external.probe).not.toHaveBeenCalled();expect(external.ai).toHaveBeenCalledTimes(12);
+    expect(finished.status).toBe('manual_check_required');expect(finished.actual_yen).toBeNull();expect(finished.cost_usd).toBeNull();expect(view.status).toBe('completed');expect(view.report?.profileCoverage).toEqual({requested:1009,received:959,unavailable:50});expect(view.report?.gender).toEqual({女性:6,不明:1003});expect(view.report?.aiQuality).toEqual({retried:5,incomplete:3,refused:1});
     expect(finished.checkpoint.aiCostUsd).toBeCloseTo(.1+costs.reduce((s,c)=>s+c,0));expect(finished.report.knownCostUsd).toBeCloseTo(cp.runs.reduce((s:number,r:any)=>s+r.costUsd,0)+cp.profileJournal.runs.reduce((s:number,r:any)=>s+r.costUsd,0)+cp.discardedProfileRuns[0].costUsd+finished.checkpoint.aiCostUsd);
     expect(await query("SELECT key,state FROM live_operations WHERE analysis_id=$1 AND key IN ('144','ai-resume-144') ORDER BY key",[row.id])).toEqual([{key:'144',state:'completed'},{key:'ai-resume-144',state:'completed'}]);
     expect(JSON.stringify(view)).not.toMatch(/quote|evidence|username|fixture-only/);
