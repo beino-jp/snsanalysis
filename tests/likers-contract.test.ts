@@ -41,3 +41,11 @@ it('preflights the liker contract before starting the post or comment actors',as
  const client={actor:(name:string)=>({get:async()=>name===step.actor?actor:legacyPrice,defaultBuild:async()=>({get:async()=>name===step.actor?{...build,buildNumber:'1.0.28'}:legacyBuild}),start})};
  await expect(executeProbe(client,plan,{runs:[]},async()=>{})).rejects.toThrow('LIKERS_BUILD_REVIEW_REQUIRED');expect(start).not.toHaveBeenCalled();
 });
+it('rejects an oversized delivered page even when the provider total header understates it',async()=>{
+ const rows=Array.from({length:21},(_,index)=>({userId:String(index+1),username:`fixture_${index}`,sourceShortcode:'FIXTURE_ONLY'}));
+ const fake=clientFor(rows),original=fake.client.dataset;
+ fake.client.dataset=()=>({...original(),listItems:async()=>({total:0,items:rows})});
+ const saveIdentities=vi.fn();
+ await expect(executeProbe(fake.client,{...plan,steps:[step]},{runs:[]},async()=>{},saveIdentities)).rejects.toThrow('取得件数が上限を超えたため停止');
+ expect(saveIdentities).not.toHaveBeenCalled();expect(fake.removed).toContain('dataset');
+});

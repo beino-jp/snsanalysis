@@ -212,7 +212,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
       const page = await client
         .dataset(run.defaultDatasetId)
         .listItems({ limit: step.limit + 1, clean: true });
-      if (page.total > step.limit)
+      if (page.total > step.limit || page.items.length > step.limit)
         throw Error("取得件数が上限を超えたため停止");
       entry.summary = summarize(page.items, step.key);
       if(step.key==='likes'&&page.items.some(row=>row.sourceShortcode!==new URL(step.input.posts[0]).pathname.split('/')[2]))throw Error('LIKERS_SOURCE_MISMATCH');
