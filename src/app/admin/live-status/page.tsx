@@ -24,6 +24,7 @@ export default async function LiveStatus(){
     <dt>判定済み人数</dt><dd>{record.analyzedPeople}人</dd>
     <dt>未確定のAI応答</dt><dd>{record.pendingAiResponse?'あり':'なし'}</dd>
    </dl>
+   {record.aiResponse&&<p>AI応答の終了状態：{record.aiResponse.finishReason==='unknown'?'以前の記録のため不明':record.aiResponse.finishReason} ／ 出力枠：{record.aiResponse.outputLimit??'未保存'}</p>}
    {record.analysisFinished&&<p><strong>分析は完了しています。</strong>過去の取得費用が未確認のため、予約枠を保持しています。結果は分析履歴から確認できます。</p>}
    <h3>保存済みの取得状況</h3>
    <p>取得済みの分析対象：{record.targetPeople??'不明'}人 ／ 保存済みプロフィール：{record.savedProfiles??'不明'}人</p>
