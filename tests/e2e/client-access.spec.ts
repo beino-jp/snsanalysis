@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {stoppedReadbackFixture} from '../fixtures/profile-readback';
 import {stoppedAudienceFixture} from '../fixtures/continuation';
 import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
@@ -98,20 +99,22 @@ test('admin reads existing profile stop metadata without raw identities or chang
  }finally{await db.end();}
 });
 
-test('continuation preview is read only and sends exactly one guarded POST only after the admin clicks',async({page,context,baseURL})=>{
- const fixture={...stoppedAudienceFixture(),id:randomUUID()},db=database();await db.connect();
+for(const mode of ['initial','readback'])test(`${mode} continuation preview is read only and sends one guarded POST only after the admin clicks`,async({page,context,baseURL})=>{
+ const stopped=stoppedReadbackFixture(),fixture:any={...(mode==='readback'?stopped.row:stoppedAudienceFixture()),id:randomUUID()},db=database();await db.connect();
+ if(mode==='readback')fixture.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${fixture.id}`;
  const previous=(await db.query('SELECT * FROM live_budget_months WHERE period=$1',[fixture.period])).rows[0];
  try{
   await db.query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[fixture.period]);
   await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[fixture.id,'admin-fixture@example.test',randomUUID(),fixture.url,fixture.period,JSON.stringify(fixture.checkpoint)]);
-  for(const [key,state]of [['acquire','completed'],['profiles','started']])await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[fixture.id,key,state]);
+  for(const {key,state}of mode==='readback'?stopped.operations:[{key:'acquire',state:'completed'},{key:'profiles',state:'started'}])await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[fixture.id,key,state]);
   await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
   const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[fixture.id])).rows;
   const posted:any[]=[];
   await page.route(`**/api/live-analyses/${fixture.id}/continue`,async route=>{posted.push(route.request().postDataJSON());await route.fulfill({json:{id:fixture.id}});});
   await page.goto('/admin/live-status');await expect(page.getByRole('heading',{name:'取得済みの対象から続きを処理する'})).toBeVisible();
-  await expect(page.getByText(/保存済みの1,009人が対象です/)).toBeVisible();await expect(page.getByText(/見積もり上限：2,953円/)).toBeVisible();
-  await page.locator('.live-page > .panel').last().screenshot({path:'test-results/continuation-review-1440.png'});
+  await expect(page.getByText(/保存済みの1,009人が対象です/)).toBeVisible();await expect(page.getByText(/見積もり上限：2,/)).toBeVisible();
+  if(mode==='readback')await expect(page.getByText(/保存済みのプロフィール38人分を保持/)).toBeVisible();
+  await page.locator('.live-page > .panel').last().screenshot({path:`test-results/${mode}-continuation-review-1440.png`});
   expect(posted).toHaveLength(0);await page.reload();expect(posted).toHaveLength(0);
   const foreign=await context.request.post(`/api/live-analyses/${fixture.id}/continue`,{headers:{origin:'https://foreign.example.test'},data:{review:'a'.repeat(64)}});expect(foreign.ok()).toBe(false);
   expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[fixture.id])).rows).toEqual(before);

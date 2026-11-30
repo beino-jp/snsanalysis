@@ -27,3 +27,9 @@ it('retains the terminal status and reported charge when an actor times out, wit
  expect(journal.runs[0]).toMatchObject({status:'TIMED-OUT',costUsd:1.2,failureReason:'ACTOR_NOT_SUCCEEDED',cleanup:'deleted'});
  expect(f.read).not.toHaveBeenCalled();expect(f.start).toHaveBeenCalledTimes(1);
 });
+it('retains a successful external profile dataset when local persistence fails, without a second start or deleting the recovery source',async()=>{
+ const f=fixture(),journal:any={runs:[]};
+ await expect(executeProbe(f.client,plan,journal,async()=>{},async()=>{throw Object.assign(Error('fixture-persistence-error'),{code:'22P02'});})).rejects.toMatchObject({code:'22P02'});
+ expect(f.start).toHaveBeenCalledTimes(1);expect(f.deleted).toEqual([]);
+ expect(journal.runs[0]).toMatchObject({status:'SUCCEEDED',phase:'saving',cleanup:'retained_for_recovery',costUsd:1.2});
+});
