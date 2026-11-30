@@ -25,6 +25,14 @@ it('allows only the complete, empty acquisition preflight evidence, not missing 
  }
 });
 
+it('keeps strict preflight recovery compatible with sanitized failure metadata, without admitting later paid work',()=>{
+ const row=fixture();
+ const withFailure={...row,checkpoint:{...row.checkpoint,failure:{stage:'acquire',reason:'PROVIDER_HTTP_503'}}};
+ expect(recoverablePreflight(withFailure,intent)).toBe(true);
+ for(const failure of [{stage:'profiles',reason:'ACTOR_NOT_SUCCEEDED'},{stage:'acquire',reason:'private-token'},{stage:'acquire',reason:'UNCLASSIFIED',extra:'private-response'}])expect(recoverablePreflight({...withFailure,checkpoint:{...withFailure.checkpoint,failure}},intent)).toBe(false);
+ expect(recoverablePreflight({...withFailure,checkpoint:{...withFailure.checkpoint,runs:[{runId:'fixture-run'}]}},intent)).toBe(false);
+});
+
 describe.skipIf(process.env.RUN_DB_TESTS!=='true')('preflight recovery with PostgreSQL and fake Workflow binding',()=>{
  const owner=`recovery-${randomUUID()}@example.test`;
  let id:string,period:string,previous:Record<string,any>|undefined;

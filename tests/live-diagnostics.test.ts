@@ -24,3 +24,15 @@ it('counts completed audiences after raw checkpoints are cleared and includes th
  const result=diagnosticSnapshot({status:'completed',checkpoint:{},report:{audience:{people:[{username:'private-id'}]}}},[{key:'1019',state:'completed'},{key:'1020',state:'started'}]);
  expect(result.analyzedPeople).toBe(1);expect(result.operations).toEqual([{stage:'1019',state:'completed'}]);expect(JSON.stringify(result)).not.toContain('private-id');
 });
+
+it('reads old stopped profile journals without assuming a stale running status is the current provider status',()=>{
+ const snapshot=diagnosticSnapshot({status:'manual_check_required',checkpoint:{names:Array(500).fill('private-name'),profileInputs:[{username:'private-name',text:'private-text'}],profileJournal:{runs:[{key:'profiles',runId:'private-run-id',status:'RUNNING',capUsd:1.3,costUsd:1.1,cleanup:'deleted',summary:{profileRecords:20},token:'private-token',message:'private-message'}]}}},[]);
+ expect(snapshot.targetPeople).toBe(500);expect(snapshot.savedProfiles).toBe(1);
+ expect(snapshot.profileRuns[0]).toMatchObject({status:'RUNNING',phase:'unknown',cleanup:'deleted',costUsd:1.1,savedRecords:20,reason:'UNCLASSIFIED'});
+ expect(JSON.stringify(snapshot)).not.toContain('private-');expect(snapshot.canRecover).toBe(false);
+});
+it('does not display missing or malformed saved counts as confirmed zero and strips forged failure details',()=>{
+ const snapshot=diagnosticSnapshot({checkpoint:{failure:{stage:'private-stage',reason:'private-response'},profileJournal:{runs:[{costUsd:-1,capUsd:'private-value',status:'private-status',phase:'private-phase',failureReason:'private-message',summary:{profileRecords:5000}}]}}},[]);
+ expect(snapshot.targetPeople).toBeNull();expect(snapshot.savedProfiles).toBeNull();expect(snapshot.profileRuns[0].savedRecords).toBeNull();
+ expect(snapshot.failure).toEqual({stage:'unknown',reason:'UNCLASSIFIED'});expect(JSON.stringify(snapshot)).not.toContain('private-');
+});

@@ -1,7 +1,10 @@
-const known=new Set(['AI_INPUT_LIMIT','AI_TOKEN_LIMIT_EXCEEDED','LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
+import {probeFailureCodes,probeFailureReason} from '../../../scripts/lib/probe-failure.mjs';
+import {query} from '../db';
+const known=new Set<string>([...probeFailureCodes,'AI_INPUT_LIMIT','AI_TOKEN_LIMIT_EXCEEDED','LIKERS_BUILD_REVIEW_REQUIRED','LIKERS_PRICING_CHANGED','LIKERS_BUDGET_EXCEEDED','LIKERS_OUTPUT_INVALID','LIKERS_DUPLICATE_OUTPUT','LIKERS_SOURCE_MISMATCH','ENGAGEMENT_IDENTITY_CONFLICT','COST_UNKNOWN','PAID_OPERATION_UNCONFIRMED','AI_INCOMPLETE','POST_OWNER_MISSING','COMMENT_FORMAT_INVALID','ANALYSIS_INCOMPLETE','DATABASE_BINDING_MISSING','WORKFLOW_REQUIRED','LIVE_DISABLED','PRICING_REVIEW_REQUIRED','RECOVERY_UNAVAILABLE','RECOVERY_ALREADY_REQUESTED','RECOVERY_WORKFLOW_NOT_STOPPED','RECOVERY_DISPATCH_UNCONFIRMED','28P01','42P01','42501','ETIMEDOUT','ECONNRESET']);
 export function liveFailureReason(error:unknown){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  const e=error as {code?:unknown;message?:unknown;name?:unknown;statusCode?:unknown};
+ const probeReason=probeFailureReason(error);if(probeReason!=='UNCLASSIFIED')return probeReason;
  if(typeof e.code==='string'&&known.has(e.code))return e.code;
  if(typeof e.message==='string'&&known.has(e.message))return e.message;
  if(e.message==='Protocol "https:" not supported. Expected "http:"')return 'HTTPS_TRANSPORT_UNSUPPORTED';
@@ -11,4 +14,11 @@ export function liveFailureReason(error:unknown){
 }
 export function reportLiveFailure(id:string,stage:string,error:unknown){
  console.error(JSON.stringify({event:'LIVE_FLOW_FAILED',id:/^[a-f0-9-]{36}$/.test(id)?id:'unknown',stage:(/^(?:acquire|profiles|finish|dispatch|recovery)$/.test(stage)||(/^\d{1,4}$/.test(stage)&&Number(stage)<1020))?stage:'unknown',reason:liveFailureReason(error)}));
+}
+
+export function failureSnapshot(stage:unknown,reason:unknown){
+ return {stage:typeof stage==='string'&&(/^(?:acquire|profiles|finish|dispatch|recovery)$/.test(stage)||(/^\d{1,4}$/.test(stage)&&Number(stage)<1020))?stage:'unknown',reason:typeof reason==='string'&&(known.has(reason)||/^(?:PROVIDER_HTTP_[3-5]\d{2}|HTTPS_TRANSPORT_UNSUPPORTED|RUNTIME_TYPE_ERROR)$/.test(reason))?reason:'UNCLASSIFIED'};
+}
+export async function recordLiveFailure(id:string,stage:string,error:unknown){
+ await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{failure}',$2::jsonb) WHERE id=$1",[id,JSON.stringify(failureSnapshot(stage,liveFailureReason(error)))]);
 }
