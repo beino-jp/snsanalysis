@@ -35,7 +35,7 @@ for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`UR
   const results=page.getByRole('region',{name:'分析結果'});
   await expect(results.getByRole('heading',{name:'性別・年代'})).toBeVisible();
   await expect(results.getByText('旅行',{exact:true})).toBeVisible();
-  await expect(results.getByText('年代を確認できた人')).toBeVisible();
+  await expect(results.getByText('年代を確認できる記述はありませんでした。')).toBeVisible();
   await expect(results.getByText('今回の利用額（円換算目安）')).toHaveCount(0);
   expect(starts).toBe(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

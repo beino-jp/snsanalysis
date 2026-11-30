@@ -64,9 +64,9 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
  }
  const completed=rows.filter(row=>row.status==='completed');
  return <AnalysisShell historyOnly={historyOnly}>
-  <main className="live-page">
+  <main className={`live-page ${historyOnly?'analysis-report-page':''}`}>
    <div className="analysis-page-heading"><div><span className="analysis-eyebrow">INSTAGRAM ANALYTICS</span><h1>{historyOnly?'分析履歴':'投稿に反応した人を分析する'}</h1><p>{historyOnly?'これまでの分析と、公開情報から分かったことを振り返る。':'いいね・コメントをした人の公開情報から、反応の中身を見える化。'}</p></div>{historyOnly&&<a href="/analyze" className="btn primary"><Link2 size={18}/>新しい投稿を分析</a>}</div>
-   <div className="analysis-overview" aria-label="分析状況">
+   <div className={`analysis-overview ${historyOnly?'is-compact':''}`} aria-label="分析状況">
     <div><span><History size={18}/>分析の履歴</span><strong>{loading?'—':rows.length}<small>件</small></strong></div>
     <div><span><CheckCircle2 size={18}/>分析完了</span><strong>{loading?'—':completed.length}<small>件</small></strong></div>
     <div><span><Clock3 size={18}/>処理中</span><strong>{loading?'—':rows.filter(row=>activeStatuses.has(row.status)).length}<small>件</small></strong></div>
@@ -86,11 +86,11 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
    </section>}
    {error&&<p className="error" role="alert">{error}</p>}
    <section ref={history} id="analysis-history" className="panel live-card analysis-history" aria-label="分析の履歴と結果">
-    <div className="analysis-section-heading"><span className="analysis-step-number"><History size={20}/></span><div><h2>分析の履歴と結果</h2><p>処理の進み具合や、保存済みの結果を確認できます。</p></div><button className="btn analysis-refresh" onClick={()=>void load(true)} disabled={loading}><RefreshCw size={16}/>状態を更新</button></div>
+    <div className="analysis-section-heading">{!historyOnly&&<span className="analysis-step-number"><History size={20}/></span>}<div><h2>{historyOnly?'結果レポート':'分析の履歴と結果'}</h2>{!historyOnly&&<p>処理の進み具合や、保存済みの結果を確認できます。</p>}</div><button className="btn analysis-refresh" onClick={()=>void load(true)} disabled={loading}><RefreshCw size={16}/>状態を更新</button></div>
     {historyError&&<p className="error" role="alert">{historyError}</p>}
     {loading?<p className="analysis-empty">分析の履歴を読み込み中…</p>:!rows.length?!historyError&&<div className="analysis-empty"><span><Users size={30}/></span><h3>最初の投稿を分析してみましょう</h3><p>投稿URLを登録すると、分析の進み具合と結果がここに表示されます。</p>{historyOnly&&<a href="/analyze" className="btn primary">投稿を分析する<ArrowRight size={16}/></a>}</div>:<>
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
-     <p className="live-url analysis-history-url">{current.url}</p>
+     <p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
      {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} actualYen={current.actualYen}/>}
     </>}
