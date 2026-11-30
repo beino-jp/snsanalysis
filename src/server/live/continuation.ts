@@ -41,28 +41,29 @@ export async function continueLiveAcquisition(owner:string,id:string,review:stri
  if(!row)throw Error('CONTINUATION_UNAVAILABLE');
  const preview=continuationPlan(row,await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id]));
  if(preview.review!==review)throw Error('CONTINUATION_UNAVAILABLE');
- const workflowStatus=await(await binding.get(preview.kind==='ai'?(row.checkpoint.profileFormatRecovery?.workflowId??row.checkpoint.profileRepair?.workflowId??row.checkpoint.profileContinuation.workflowId):preview.kind==='retry'?row.checkpoint.profileRepair.workflowId:preview.kind==='readback'?row.checkpoint.profileContinuation.workflowId:`live-${id}`)).status();
+ const workflowStatus=await(await binding.get(preview.kind==='remaining'?row.checkpoint.aiContinuation.workflowId:preview.kind==='ai'?(row.checkpoint.profileFormatRecovery?.workflowId??row.checkpoint.profileRepair?.workflowId??row.checkpoint.profileContinuation.workflowId):preview.kind==='retry'?row.checkpoint.profileRepair.workflowId:preview.kind==='readback'?row.checkpoint.profileContinuation.workflowId:`live-${id}`)).status();
  if(!['errored','terminated'].includes(workflowStatus.status))throw Error('RECOVERY_WORKFLOW_NOT_STOPPED');
- const workflowId=preview.kind==='ai'?`live-ai-${id}-${preview.index}`:preview.kind==='retry'?`live-profile-format-${id}-${preview.batch}`:preview.kind==='readback'?`live-profile-repair-${id}`:`live-profile-continuation-${id}`;
+ const workflowId=preview.kind==='remaining'?`live-remaining-${id}-${preview.index}`:preview.kind==='ai'?`live-ai-${id}-${preview.index}`:preview.kind==='retry'?`live-profile-format-${id}-${preview.batch}`:preview.kind==='readback'?`live-profile-repair-${id}`:`live-profile-continuation-${id}`;
  await transaction(async q=>{
   const ledger=(await q('SELECT * FROM live_budget_months WHERE period=$1 FOR UPDATE',[row.period]))[0];
   const locked=(await q('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2 FOR UPDATE',[id,email]))[0];
   const ops=await q('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key FOR UPDATE',[id]);
   const plan=continuationPlan(locked,ops);
   if(plan.review!==review||!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>monthly)throw Error('CONTINUATION_UNAVAILABLE');
-  const cp=plan.kind==='ai'?{...locked.checkpoint,aiContinuation:{index:plan.index,retryCurrent:plan.retryCurrent,workflowId,review,dispatch:'requested',priorResponse:{operation:locked.checkpoint.pendingResponse.operation,contentPresent:!!locked.checkpoint.pendingResponse.content,costAccounted:true}}}:plan.kind==='retry'?{...locked.checkpoint,discardedProfileRuns:[locked.checkpoint.profileJournal.runs[plan.batch]],profileJournal:{...locked.checkpoint.profileJournal,runs:locked.checkpoint.profileJournal.runs.slice(0,plan.batch)},profileFormatRecovery:{batch:plan.batch,workflowId,review,dispatch:'requested'}}:plan.kind==='readback'?{...locked.checkpoint,profileRepair:{batch:plan.batch,workflowId,review,dispatch:'requested'}}:{...locked.checkpoint,executionVersion:2,previousProfileRuns:locked.checkpoint.profileJournal.runs,profileContinuation:{workflowId,review,unconfirmedCostCeilingUsd:plan.unconfirmedCostCeilingUsd,priorKnownCostUsd:plan.priorKnownCostUsd,estimatedYen:plan.estimatedYen,requestedAt:new Date().toISOString(),dispatch:'requested'}};
+  const cp=plan.kind==='remaining'?{...locked.checkpoint,analysisContinuation:{index:plan.index,workflowId,review,dispatch:'requested',sourceWorkflowFailure:locked.checkpoint.workflowFailure}}:plan.kind==='ai'?{...locked.checkpoint,aiContinuation:{index:plan.index,retryCurrent:plan.retryCurrent,workflowId,review,dispatch:'requested',priorResponse:{operation:locked.checkpoint.pendingResponse.operation,contentPresent:!!locked.checkpoint.pendingResponse.content,costAccounted:true}}}:plan.kind==='retry'?{...locked.checkpoint,discardedProfileRuns:[locked.checkpoint.profileJournal.runs[plan.batch]],profileJournal:{...locked.checkpoint.profileJournal,runs:locked.checkpoint.profileJournal.runs.slice(0,plan.batch)},profileFormatRecovery:{batch:plan.batch,workflowId,review,dispatch:'requested'}}:plan.kind==='readback'?{...locked.checkpoint,profileRepair:{batch:plan.batch,workflowId,review,dispatch:'requested'}}:{...locked.checkpoint,executionVersion:2,previousProfileRuns:locked.checkpoint.profileJournal.runs,profileContinuation:{workflowId,review,unconfirmedCostCeilingUsd:plan.unconfirmedCostCeilingUsd,priorKnownCostUsd:plan.priorKnownCostUsd,estimatedYen:plan.estimatedYen,requestedAt:new Date().toISOString(),dispatch:'requested'}};
   if(plan.kind==='initial'){delete cp.profileJournal;delete cp.profileInputs;}
   if(plan.kind==='ai')delete cp.pendingResponse;
+  if(plan.kind==='remaining')delete cp.workflowFailure;
   delete cp.failure;
   await q("UPDATE live_analyses SET status='queued',error=NULL,checkpoint=$2 WHERE id=$1",[id,JSON.stringify(cp)]);
  });
- try{await binding.create({id:workflowId,params:{id}});}
+ try{await binding.create({id:workflowId,params:preview.kind==='remaining'?{id,mode:'remaining',startIndex:preview.index}:{id}});}
  catch{
-  const key=preview.kind==='ai'?'aiContinuation':preview.kind==='retry'?'profileFormatRecovery':preview.kind==='readback'?'profileRepair':'profileContinuation';
+  const key=preview.kind==='remaining'?'analysisContinuation':preview.kind==='ai'?'aiContinuation':preview.kind==='retry'?'profileFormatRecovery':preview.kind==='readback'?'profileRepair':'profileContinuation';
   await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,ARRAY[$3,'dispatch'],to_jsonb('unknown'::text)) WHERE id=$1 AND checkpoint->$3->>'workflowId'=$2",[id,workflowId,key]);
   throw Error('RECOVERY_DISPATCH_UNCONFIRMED');
  }
- const key=preview.kind==='ai'?'aiContinuation':preview.kind==='retry'?'profileFormatRecovery':preview.kind==='readback'?'profileRepair':'profileContinuation';
+ const key=preview.kind==='remaining'?'analysisContinuation':preview.kind==='ai'?'aiContinuation':preview.kind==='retry'?'profileFormatRecovery':preview.kind==='readback'?'profileRepair':'profileContinuation';
  await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,ARRAY[$3,'dispatch'],to_jsonb('confirmed'::text)) WHERE id=$1 AND checkpoint->$3->>'workflowId'=$2",[id,workflowId,key]);
  return {id};
 }

@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {createHash,createHmac,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {stoppedBoundaryFixture} from '../fixtures/analysis-boundary';
 import {stoppedAiFixture} from '../fixtures/ai-continuation';
 import {stoppedRetryFixture} from '../fixtures/profile-retry';
 import {stoppedReadbackFixture} from '../fixtures/profile-readback';
@@ -101,9 +102,10 @@ test('admin reads existing profile stop metadata without raw identities or chang
  }finally{await db.end();}
 });
 
-for(const mode of ['initial','readback','retry','ai'])test(`${mode} continuation preview is read only and sends one guarded POST only after the admin clicks`,async({page,context,baseURL})=>{
- const stopped=mode==='ai'?stoppedAiFixture():mode==='retry'?stoppedRetryFixture():stoppedReadbackFixture(),fixture:any={...(mode!=='initial'?stopped.row:stoppedAudienceFixture()),id:randomUUID()},db=database();await db.connect();
+for(const mode of ['initial','readback','retry','ai','remaining'])test(`${mode} continuation preview is read only and sends one guarded POST only after the admin clicks`,async({page,context,baseURL})=>{
+ const stopped=mode==='remaining'?stoppedBoundaryFixture():mode==='ai'?stoppedAiFixture():mode==='retry'?stoppedRetryFixture():stoppedReadbackFixture(),fixture:any={...(mode!=='initial'?stopped.row:stoppedAudienceFixture()),id:randomUUID()},db=database();await db.connect();
  if(mode!=='initial')fixture.checkpoint.profileContinuation.workflowId=`live-profile-continuation-${fixture.id}`;
+ if(mode==='remaining'){fixture.checkpoint.profileRepair.workflowId=`live-profile-repair-${fixture.id}`;fixture.checkpoint.profileFormatRecovery.workflowId=`live-profile-format-${fixture.id}-26`;fixture.checkpoint.aiContinuation.workflowId=`live-ai-${fixture.id}-144`;fixture.checkpoint.workflowFailure={stage:'workflow',reason:'WORKFLOW_CPU_LIMIT',recordedAt:'2026-11-30T13:00:00.000Z'};}
  if(mode==='ai'){fixture.checkpoint.profileRepair.workflowId=`live-profile-repair-${fixture.id}`;fixture.checkpoint.profileFormatRecovery.workflowId=`live-profile-format-${fixture.id}-26`;}
  if(mode==='retry')fixture.checkpoint.profileRepair.workflowId=`live-profile-repair-${fixture.id}`;
  const previous=(await db.query('SELECT * FROM live_budget_months WHERE period=$1',[fixture.period])).rows[0];
@@ -116,7 +118,8 @@ for(const mode of ['initial','readback','retry','ai'])test(`${mode} continuation
   const posted:any[]=[];
   await page.route(`**/api/live-analyses/${fixture.id}/continue`,async route=>{posted.push(route.request().postDataJSON());await route.fulfill({json:{id:fixture.id}});});
   await page.goto('/admin/live-status');await expect(page.getByRole('heading',{name:'取得済みの対象から続きを処理する'})).toBeVisible();
-  await expect(page.getByText(/保存済みの1,009人が対象です/)).toBeVisible();await expect(page.getByText(mode==='ai'?/見積もり上限：[1-2],/:/見積もり上限：2,/)).toBeVisible();
+  await expect(page.getByText(/保存済みの1,009人が対象です/)).toBeVisible();await expect(page.getByText((mode==='ai'||mode==='remaining')?/見積もり上限：[1-2],/:/見積もり上限：2,/)).toBeVisible();
+  if(mode==='remaining'){await expect(page.getByText(/判定済み523人分を保持し、残り486人だけを続けます/)).toBeVisible();await expect(page.getByText('停止した段階：workflow ／ 理由コード：WORKFLOW_CPU_LIMIT')).toBeVisible();}
   if(mode==='ai'){await expect(page.getByText(/保存済み959人分と判定済み144人の結果を保持/)).toBeVisible();await expect(page.getByText(/AI応答の終了状態：以前の記録のため不明/)).toBeVisible();}
   if(mode==='retry')await expect(page.getByText(/保存済みのプロフィール495人分を保持します/)).toBeVisible();
   if(mode==='readback')await expect(page.getByText(/保存済みのプロフィール38人分を保持/)).toBeVisible();
@@ -145,5 +148,19 @@ test('verified results remain visible to the owner while an unknown earlier fee 
   const response=await context.request.get('/api/live-analyses');const row=(await response.json()).find((row:any)=>row.id===id);expect(row.status).toBe('completed');expect(row.actualYen).toBeNull();expect(JSON.stringify(row)).not.toMatch(/PRIVATE_PENDING_PERSON|unconfirmedCostCeiling|knownCostUsd/);
   await page.reload();await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
   expect((await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});
+
+test('admin can read the failed AI HTTP category and restart registration without exposing bodies or changing the stopped analysis',async({page,context,baseURL})=>{
+ const {row,operations}=stoppedAiFixture(),id=randomUUID(),db=database();await db.connect();
+ row.checkpoint.failure={stage:'144',reason:'PROVIDER_HTTP_400',recordedAt:'2026-11-30T13:00:00.000Z',provider:{service:'openai',category:'BadRequestError',status:400,code:'invalid_json_schema',param:'response_format',requestId:'req_fixture',body:'PRIVATE_ERROR_BODY',headers:{authorization:'PRIVATE_ERROR_KEY'}}};row.checkpoint.aiContinuation={index:144,dispatch:'confirmed',workflowId:'PRIVATE_WORKFLOW'};
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6)",[id,'admin-fixture@example.test',randomUUID(),row.url,period,JSON.stringify(row.checkpoint)]);
+  for(const op of operations)await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[id,op.key,op.state]);
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows;
+  await page.goto('/admin/live-status');await expect(page.getByText(/AI接続の診断：BadRequestError ／ HTTP：400 ／ コード：invalid_json_schema ／ 項目：response_format/)).toBeVisible();await expect(page.getByText('AI続行の登録：confirmed ／ 開始位置：145人目')).toBeVisible();await expect(page.getByText(/停止記録の日時：/)).toBeVisible();
+  expect(await page.content()).not.toMatch(/PRIVATE_ERROR|PRIVATE_WORKFLOW/);await expect(page.getByRole('button',{name:'取得済みの対象から分析を続ける',exact:true})).toHaveCount(0);
+  await page.reload();expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
 });

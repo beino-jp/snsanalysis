@@ -4,7 +4,7 @@ import {recoverablePreflight} from './recovery-state';
 
 export interface RecoveryWorkflow {
  get(id:string):Promise<{status():Promise<{status:string}>}>;
- create(input:{id:string;params:{id:string}}):Promise<unknown>;
+ create(input:{id:string;params:{id:string;mode?:'remaining';startIndex?:number}}):Promise<unknown>;
 }
 export async function recoverLivePreflight(owner:string,id:string,binding:RecoveryWorkflow){
  liveLimits();

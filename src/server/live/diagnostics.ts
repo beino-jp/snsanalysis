@@ -13,6 +13,7 @@ function runSnapshot(run:any,index:number){
 }
 export function diagnosticSnapshot(row:Record<string,any>,operations:Record<string,any>[]){
  const checkpoint=row.checkpoint??{};
+ const failure=checkpoint.failure??checkpoint.workflowFailure;
  const analysisFinished=row.report?.source==='server-analysis'&&row.report.analysisFinished===true&&row.report.billingPending===true;
  const runs=list(checkpoint.runs),profiles=list(checkpoint.profileJournal?.runs);
  return {
@@ -21,7 +22,9 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   acquireState:['created','ready','completed','manual_check_required'].includes(checkpoint.status)?checkpoint.status:'unknown',
   acquisitionRecords:runs.length,acquisitionRunIds:runs.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
   targetPeople:Array.isArray(checkpoint.names)?count(checkpoint.names.length):count(checkpoint.completionCounts?.people),savedProfiles:Array.isArray(checkpoint.profileInputs)?count(checkpoint.profileInputs.filter((p:any)=>!p.unavailable).length):count(checkpoint.completionCounts?.profiles),
-  failure:checkpoint.failure?failureSnapshot(checkpoint.failure.stage,checkpoint.failure.reason):null,
+  failure:failure?failureSnapshot(failure.stage,failure.reason,failure.provider):null,
+  failureRecordedAt:typeof failure?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(failure.recordedAt)&&Number.isFinite(Date.parse(failure.recordedAt))?failure.recordedAt:null,
+  aiContinuation:(checkpoint.analysisContinuation??checkpoint.aiContinuation)&&['requested','confirmed','unknown'].includes((checkpoint.analysisContinuation??checkpoint.aiContinuation).dispatch)&&count((checkpoint.analysisContinuation??checkpoint.aiContinuation).index)!==null?{index:(checkpoint.analysisContinuation??checkpoint.aiContinuation).index,dispatch:(checkpoint.analysisContinuation??checkpoint.aiContinuation).dispatch}:null,
   profileRuns:profiles.map(runSnapshot),acquisitionRuns:runs.map(runSnapshot),
   profileRecords:profiles.length,profileRunIds:profiles.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
   analyzedPeople:list(row.status==='completed'||analysisFinished?row.report?.audience?.people:checkpoint.audience?.people).length,pendingAiResponse:!!checkpoint.pendingResponse,
