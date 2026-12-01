@@ -764,3 +764,11 @@ main732dd647e54cf3a95545a4ed2c72335efd3f640fと最終headのtree一致、Workers
 挙動と一致する原因をDB模擬テストで再現した。liveViewはserver-analysis/analysisFinished=true/billingPending=trueのmanual_check_requiredを完了表示にする一方、reserveLiveはこれを実行中として同じURLの新規requestKeyへ古いIDを返していた。新しい予約/Workflowが作られず、UIは古い結果へスクロールする。上記の厳密な完了条件だけを実行中重複チェックから除き、元の未確定費用/予約/記録を変更せず、月間枠ロック下で新しい予約を認める。古いrequestKeyの再送は古いIDを返す。未完了・不完全な完了フラグ・月間枠不足では新規作成しない。
 
 別のUI不備もブラウザーで修正前に再現：開始IDの受付直後、履歴GETがまだ古い一覧の場合、受付済みの新しい行を消して古い完了結果へ戻る。受付した行を履歴に反映されるまで保持し、確認中の追加開始を止め、受付メッセージを出す。通信は30秒で確認不能の表示へ移し、開始POSTの自動再送はしない。IDのない成功応答も新規結果を捏造せず履歴照合を案内する。実際の分析進捗や結果を時間経過だけで作らない。
+
+### PR#28 最終確認とテスト環境への配置
+
+PR#28 https://github.com/beino-jp/snsanalysis/pull/28 を最終headc98e9d43aaa00a124afbaa6cbd844b638be7dc94でCI2件成功後に統合。PostgreSQL込み65ファイル/346テスト、予約/重複防止13ケース、workerd/Chromium29ケース、最終Cloudflareビルド（型検査含む）と明示config dry-run成功。途中のブラウザー検証は隔離DBとHyperdriveの接続先不一致を直し、最終ビルドで全29ケースを再確認した。実サービスへの有料呼び出しはない。
+
+main d3a0dd3d70a17a8bf304e61b91cedfcbd21aa68aと最終headのtree一致、Workers Builds成功を確認（Build f0d2bc8f-3889-44fc-bc2a-20b2bd0c1012、Version 92b56f17-3564-41be-a775-db2cce8767cc）。mainの重複CIは配置確認時点では実行中。未認証の/analyze GETは307でloginへ移動。ローカルWorkerとPostgreSQLは停止済み。実DBの前回予約/未確定費用は変更せず、分析・取得・AI・続行も起動していない。
+
+本人は https://test.beino-insight.com/analyze を再読み込みし、同じURL/案件条件で開始を1回押す。旧完了結果を返す代わりに、新しい日時の行が選ばれることを確認する。新規実行は本人の認証済み画面から必要で、こちらが実開始/完了を確認したとは言わない。SQLやCloudflare旧Workflowの再起動は不要。本人の動画では、既存の案件接点41人中、一般関心を確認23人/性別1人/年代3人を確認できた（fixtureの交差24人とは別）。
