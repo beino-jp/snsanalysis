@@ -1,7 +1,8 @@
 import {z} from 'zod';
 import {zodResponseFormat} from 'openai/helpers/zod';
 import {audiencePerson} from '../../domain/audience';
-import {campaignFindings,type CampaignSource} from '../../domain/live-campaign';
+import {campaignFindings} from '../../domain/live-campaign';
+import type {SelfSource} from '../../domain/self-description';
 import {AVAILABLE_LIKES_SCOPE} from './engagement-plan';
 import {publicText} from './profile-text';
 const compactFinding=z.object({value:z.string().max(40),confidence:z.number().min(0).max(1),quote:z.string().min(1).max(48).nullable()});
@@ -20,11 +21,14 @@ export function formattedPrompt(schema:z.ZodType,name:string,system:string,paylo
 }
 export function personPrompt(state:any,username:string){
  const profile=state.profileInputs?.find((p:any)=>p.username===username);
- let remaining=1500;
- const sources:CampaignSource[]=(profile?.private||profile?.unavailable?[]:[{text:profile?.biography??'',publishedAt:null},...(profile?.latestPosts??[]).map((p:any)=>({text:p.caption,publishedAt:p.publishedAt??null}))]).map((source:CampaignSource)=>{const text=publicText(source.text,remaining);remaining-=text.length;return {...source,text};}).filter((source:CampaignSource)=>source.text.length>0);
+ const selfDescription=typeof profile?.selfDescription==='string'?publicText(profile.selfDescription,120):'';let remaining=1500-selfDescription.length;
+ const bio=publicText(profile?.biography??'',remaining);remaining-=bio.length;
+ const sources:SelfSource[]=profile?.private||profile?.unavailable?[]:[{text:bio,publishedAt:null,field:'biography'},...selfDescription?[{text:selfDescription,publishedAt:null,field:'display-name' as const}]:[],...(profile?.latestPosts??[]).slice(0,selfDescription?19:20).map((p:any)=>{const text=publicText(p.caption,remaining);remaining-=text.length;return {text,publishedAt:p.publishedAt??null,field:'post' as const};})].filter(source=>source.text.length>0) as SelfSource[];
  const texts=sources.map(source=>source.text),expanded=state.scopeMode===AVAILABLE_LIKES_SCOPE;
  const spec=state.campaign?.criteria?{schema:expanded?campaignPersonSchemas.expanded:campaignPersonSchemas.legacy,name:'campaign_person',system:PERSON_SYSTEM+' Assess each supplied campaign criterion using only these sources. match requires explicit supporting text; not_match requires explicit contradictory text. Otherwise unknown (absence of a keyword is not contradiction). Quote exact source text and its zero-based sourceIndex. A dated experience must be within the criterion window relative to reference, undated bio/text is insufficient. Never equate spectating, skateboarding or roller skating with ice-skating experience. Never infer an actual visit to the advertised event, conversion, residence, or purchase intention from generic interests.',payload:{username,sources,criteria:state.campaign.criteria,reference:state.startedAt}}:{schema:expanded?compactPerson:audiencePerson,name:'audience_person',system:PERSON_SYSTEM,payload:{username,texts}};
  if(expanded)spec.system+=' Return compact JSON only. Do not add explanations, reason, description, status or username to the output. Use short interest labels and the shortest exact evidence quote (at most 48 characters). Unknown findings have null quote and sourceIndex. Never repeat source paragraphs. No prose outside the JSON.';
+ spec.system+=' Use explicit self-described ages (25歳 -> 20代), age decades, birth years and birth dates relative to reference. Never use a child, partner, customer or pet age as the account owner age. A display-name source contains explicit self-description notes only, not a name-based prediction. For dated posts, distinguish age at publication from age at reference. Keep ambiguous decade boundaries unknown.';
+ (spec.payload as any).reference=state.startedAt;
  const decode=(raw:unknown)=>{
   const parsed=spec.schema.parse(raw) as any;
   if(!expanded)return parsed;

@@ -1,4 +1,5 @@
 import {saveAnalysisProgress} from './analysis-progress';
+import {applySelfDescription} from '../../domain/self-description';
 import {personPrompt,formattedPrompt} from './person-prompt';
 import {profileInputs,publicText,profileCoverage} from './profile-text';
 import {readbackProfiles} from './profile-readback';
@@ -188,7 +189,8 @@ export async function runLiveStage(id:string,stage:LiveStage){
         if(response===null)usableTexts=[];
         else if(state.campaign?.criteria){raw=response.person;findings=response.findings;}else raw=response;
       }
-      state.audience.people.push(groundPerson(raw,username,usableTexts,prompt.privateAccount));
+      const person=groundPerson(raw,username,usableTexts,prompt.privateAccount);
+      state.audience.people.push(usableTexts.length?applySelfDescription(person,sources,state.startedAt):person);
       if(state.campaign?.criteria)state.campaign.people.push({username,findings:groundCampaign(findings,state.campaign,sources,state.startedAt)});
       delete state.pendingResponse;
       await persist();
