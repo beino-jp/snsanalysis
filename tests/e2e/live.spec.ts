@@ -17,27 +17,41 @@ async function fixtureSession(context:BrowserContext,baseURL:string|undefined){
 for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`URL, campaign requirements and aggregate results at ${viewport.width}px`,async({page,context,baseURL})=>{
   await fixtureSession(context,baseURL);
   await page.setViewportSize(viewport);
-  let started=false,starts=0;
+  let started=false,starts=0,quotes=0;
+  const sharedUrl='https://www.instagram.com/p/FIXTURE_ONLY/?bqrl=fixture_share&igsh=fixture_share';
   // All paid-facing API calls are intercepted. No real provider is contacted by this test.
   await page.route('**/api/live-analyses**',async route=>{
     const r=route.request();
-    if(r.url().endsWith('/quote'))return route.fulfill({json:{scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',canStart:true,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});
-    if(r.method()==='POST'){expect(r.postDataJSON().scopeMode).toBe('available_likes');starts++;started=true;return route.fulfill({json:{id:'fixture-analysis'}});}
+    if(r.url().endsWith('/quote')){quotes++;expect(r.postDataJSON().url).toBe(sharedUrl);return route.fulfill({json:{scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',canStart:true,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});}
+    if(r.method()==='POST'){expect(r.postDataJSON()).toMatchObject({scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/'});starts++;started=true;return route.fulfill({json:{id:'fixture-analysis'}});}
     return route.fulfill({json:started?[{id:'fixture-analysis',url:'https://www.instagram.com/p/FIXTURE_ONLY/',status:'completed',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,actualYen:11,costUsd:0.0352,error:null,createdAt:'2026-11-27T10:00:00Z',report:{displayedLikes:100,displayedComments:50,commentRecords:3,uniqueCommenters:3,analyzedPeople:2,gender:{'不明':2},age:{'不明':2},interestPeople:1,interests:[{label:'旅行',count:1}],privatePeople:1,insufficientPeople:0}}]:[]});
   });
   await page.goto('/analyze');
   await expect(page.getByRole('heading',{name:'投稿に反応した人を分析する'})).toBeVisible();
-  await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
-  await expect(page.getByLabel('広告案件の要件')).toHaveValue(/アイススケート/);
+  const letters=page.locator('.analysis-sidebar .brand-wordmark>span');
+  const left=await letters.nth(0).boundingBox(),right=await letters.nth(1).boundingBox();
+  expect(left&&right&&left.x+left.width<=right.x+0.5).toBeTruthy();
+  await page.screenshot({path:`test-results/brief-input-${viewport.width}.png`,fullPage:true});
+  await page.getByLabel('Instagramの公開投稿URL').fill(sharedUrl);
+  await expect(page.getByText('Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。',{exact:false})).toBeVisible();
+  await expect(page.getByLabel('広告案件の要件')).toHaveValue('');
+  await expect(page.getByLabel('広告案件の要件')).toHaveAttribute('placeholder',/例：親子向け/);
+  await page.getByText('条件を詳しく書く記入例を見る',{exact:true}).click();
+  await expect(page.locator('.analysis-brief-example')).toContainText('過去365日以内');
+  await expect(page.locator('.analysis-brief-example')).toContainText('観戦・スケートボード・ローラースケートと区別');
+  await page.getByText('条件を詳しく書く記入例を見る',{exact:true}).click();
+  await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
+  await page.getByLabel('広告案件の要件').fill('旅行のPR');
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.getByRole('button',{name:'この案件で分析する'}).click();
   await expect(page.getByRole('status')).toHaveText('分析完了');
+  await expect(page.getByLabel('Instagramの公開投稿URL')).toHaveValue('https://www.instagram.com/p/FIXTURE_ONLY/');
   const results=page.getByRole('region',{name:'分析結果'});
   await expect(results.getByRole('heading',{name:'性別・年代'})).toBeVisible();
   await expect(results.getByText('旅行',{exact:true})).toBeVisible();
   await expect(results.getByText('年代を確認できる記述はありませんでした。')).toBeVisible();
   await expect(results.getByText('今回の利用額（円換算目安）')).toHaveCount(0);
-  expect(starts).toBe(1);
+  expect(starts).toBe(1);expect(quotes).toBe(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.reload();
   await expect(page.getByRole('status')).toHaveText('分析完了');expect(starts).toBe(1);
@@ -53,6 +67,7 @@ test('insufficient monthly capacity is shown before execution and never sends a 
  });
  await page.goto('/analyze');
  await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
+ await page.getByLabel('広告案件の要件').fill('旅行のPR');
  await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.locator('main').getByRole('alert')).toContainText('現在は新しい分析を受け付けられません');
  await expect(page.getByRole('checkbox')).toHaveCount(0);
@@ -67,6 +82,7 @@ test('an estimate above 3000 yen never sends a start request and requirements st
  });
  await page.goto('/analyze');
  await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
+ await page.getByLabel('広告案件の要件').fill('旅行のPR');
  await page.getByLabel('広告案件の要件').fill('旅行商品の告知。旅行に関心のある人へ届いているかを確認したい。');
  await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.locator('main').getByRole('alert')).toContainText('現在の条件では分析を開始できません');

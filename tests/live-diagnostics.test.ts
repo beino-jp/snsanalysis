@@ -3,6 +3,12 @@ const f=vi.hoisted(()=>({query:vi.fn()}));
 vi.mock('../src/server/db',()=>({query:f.query}));
 import {diagnosticSnapshot,latestLiveDiagnostic} from '../src/server/live/diagnostics';
 afterEach(()=>vi.resetAllMocks());
+it('shows saved counts and retention separately for post, comment and liker acquisition',()=>{
+ const result=diagnosticSnapshot({checkpoint:{status:'ready',runs:[{key:'post',status:'verified',cleanup:'deleted',summary:{postRecords:1}},{key:'comments',status:'verified',cleanup:'deleted',summary:{commentRecords:10}},{key:'likes',status:'RUNNING',phase:'waiting',cleanup:'retained_for_recovery',failureReason:'PROVIDER_HTTP_502',runId:'PRIVATE_RUN'}]}},[]);
+ expect(result.acquisitionRuns.map(r=>r.savedRecords)).toEqual([1,10,null]);
+ expect(result.acquisitionRuns[2]).toMatchObject({step:'likes',status:'RUNNING',phase:'waiting',cleanup:'retained_for_recovery',reason:'PROVIDER_HTTP_502'});
+ expect(JSON.stringify(result)).not.toContain('PRIVATE_RUN');
+});
 it('shows pre-start and ambiguous-start counts without exposing checkpoint contents or run IDs',()=>{
  const row={id:'fixture-analysis',status:'manual_check_required',created_at:'2026-11-29T00:00:00Z',ceiling_yen:300,actual_yen:null,checkpoint:{status:'manual_check_required',runs:[{key:'post',status:'start_unknown'},{key:'comments',runId:'private-run-id'}],profileJournal:{runs:[]},audience:{people:[{username:'private-user',evidence:'private-text'}]},pendingResponse:{content:'private-response'},token:'private-token',url:'private-url'}};
  const snapshot=diagnosticSnapshot(row,[{key:'acquire',state:'started',secret:'private-token'},{key:'secret-stage',state:'private-token'}]);

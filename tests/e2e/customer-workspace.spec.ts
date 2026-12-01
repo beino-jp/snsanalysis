@@ -1,4 +1,6 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
+import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
+async function inputAnalysis(page:Page,url:string){await page.getByLabel('Instagramの公開投稿URL').fill(url);await page.getByLabel('広告案件の要件').fill(ICE_CAMPAIGN_BRIEF);}
 import {createHmac,createHash} from 'node:crypto';
 import pg from 'pg';
 import {customerViewFixture} from '../fixtures/customer-view';
@@ -96,7 +98,7 @@ test('an uncertain start offers only history reconciliation and never automatica
   if(route.request().method()==='POST'){starts++;return route.abort();}
   return route.fulfill({json:[]});
  });
- await page.goto('/analyze');await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
+ await page.goto('/analyze');await inputAnalysis(page,'https://www.instagram.com/p/FIXTURE_ONLY/');
  await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
  await expect(page.getByRole('checkbox')).toHaveCount(0);
@@ -112,7 +114,7 @@ test('a confirmed new start stays selected while history still returns the old c
   return route.fulfill({json:visible?[pending,old]:[old]});
  });
  await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
- await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await inputAnalysis(page,old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.getByLabel('表示する分析')).toHaveValue(id,{timeout:2000});
  await expect(page.getByRole('status')).toHaveText('準備中');
  await expect(page.getByRole('button',{name:'受付済み・履歴を確認中'})).toBeDisabled();
@@ -131,7 +133,7 @@ test('a stalled start times out visibly without retrying the POST or presenting 
   return route.fulfill({json:[old]});
  });
  await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
- await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await inputAnalysis(page,old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect.poll(()=>starts).toBe(1);await page.clock.fastForward(31000);
  await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
  await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
@@ -146,7 +148,7 @@ test('an invalid start acknowledgement requires reconciliation and never fabrica
   return route.fulfill({json:[old]});
  });
  await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
- await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await inputAnalysis(page,old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
  await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
  await expect(page.getByLabel('表示する分析')).toHaveValue(old.id);expect(starts).toBe(1);
  await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();

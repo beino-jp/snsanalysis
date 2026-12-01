@@ -19,6 +19,7 @@ export function probeFailureReason(error){
  if(!error||typeof error!=='object')return 'UNCLASSIFIED';
  if(messages.has(error.message))return messages.get(error.message);
  if(probeFailureCodes.has(error.message))return error.message;
+ if([502,503,504].includes(error.statusCode))return `PROVIDER_HTTP_${error.statusCode}`;
  if(['ECONNABORTED','ETIMEDOUT','ERR_CANCELED'].includes(error.code)||error.name==='TimeoutError')return 'PROVIDER_REQUEST_TIMEOUT';
  return 'UNCLASSIFIED';
 }

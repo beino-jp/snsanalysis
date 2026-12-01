@@ -20,7 +20,7 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise
 }
 const activeStatuses=new Set(['queued','acquiring','profiles','analyzing']);
 export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolean;historyOnly?:boolean}){
- const [url,setUrl]=useState(''),[brief,setBrief]=useState(ICE_CAMPAIGN_BRIEF);
+ const [url,setUrl]=useState(''),[brief,setBrief]=useState('');
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
  const [loading,setLoading]=useState(true),[historyError,setHistoryError]=useState(''),[startUncertain,setStartUncertain]=useState(false);
  const [startNotice,setStartNotice]=useState(''),[awaitingHistory,setAwaitingHistory]=useState(false);
@@ -57,6 +57,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   try{
    const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
    if(quote.canStart!==true)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
+   setUrl(quote.url);
    key.current=crypto.randomUUID();submitted=true;
    setStartNotice('分析の開始を登録しています…');
    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
@@ -91,11 +92,12 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
     <div className="analysis-section-heading"><span className="analysis-step-number"><Link2 size={20}/></span><div><h2>投稿と案件を登録</h2><p>投稿URLと広告案件の要件から、反応した人との接点を調べます。</p></div><span className="analysis-section-tag">Instagram</span></div>
     <form onSubmit={start}>
      <label htmlFor="live-url">Instagramの公開投稿URL</label><div className="analysis-url-field"><Link2 size={19}/><input id="live-url" type="url" disabled={busy||startUncertain} required maxLength={500} value={url} placeholder="https://www.instagram.com/p/…/" onChange={event=>{setUrl(event.target.value);setError('');}}/></div>
-     <p className="form-hint">プロフィールURLではなく、分析したい投稿のURLを貼り付けてください。</p>
-     <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={10} maxLength={1500} required disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="案件の目的、届けたい人、商品・体験の特徴などを文章で入力してください。"/>
-     <p className="form-hint">今回のアイススケート案件の要件を入力済みです。別の案件では、この文章を変更してください。</p>
+     <p className="form-hint">Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。末尾のパラメータは自動で除きます。プロフィールURLは対象外です。</p>
+     <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={5} maxLength={1500} required aria-describedby="campaign-help" disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="例：親子向けアイススケートイベントのPR。子育て中の人に届いたか確認したい。"/>
+     <p className="form-hint" id="campaign-help">商品・イベント名と、確認したいことだけでも分析できます。例：「旅行のPR」。届けたい人・期間・含めたい条件・除きたい条件が具体的なほど、照合する観点や基準も具体的になります。公開情報に根拠がない項目は不明として扱います。</p>
+     <details className="analysis-brief-example"><summary>条件を詳しく書く記入例を見る</summary><p>{ICE_CAMPAIGN_BRIEF}</p></details>
      <p className="analysis-scope-note">取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。重複と投稿者本人を除き、公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
-     <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<10}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':'この案件で分析する'}<ArrowRight size={18}/></button>
+     <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<5}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
    </section>}

@@ -33,6 +33,17 @@ export default async function LiveStatus(){
    {record.failureRecordedAt&&<p>停止記録の日時：{new Date(record.failureRecordedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</p>}
    {record.failure?.provider&&<p>AI接続の診断：{record.failure.provider.category} ／ HTTP：{record.failure.provider.status??'応答なし'} ／ コード：{record.failure.provider.code??'未記録'} ／ 項目：{record.failure.provider.param??'未記録'}{record.failure.provider.requestId&&<> ／ リクエストID：{record.failure.provider.requestId}</>}</p>}
    {record.aiContinuation&&<p>AI続行の登録：{record.aiContinuation.dispatch} ／ 開始位置：{record.aiContinuation.index+1}人目</p>}
+   {record.acquisitionRuns.length>0&&<>
+    <h3>投稿・コメント・いいねの取得履歴</h3>
+    {record.acquisitionRuns.map(run=><section key={run.batch} className="panel live-card" aria-label={`取得記録 ${run.batch}件目`}>
+     <h4>{({post:'投稿',comments:'コメント',likes:'いいね',profiles:'プロフィール',unknown:'種類未確認'} as Record<string,string>)[run.step]}の取得</h4>
+     <p>保存時の実行状態：{run.status} ／ 処理位置：{run.phase}</p>
+     <p>取得先の件数：{run.datasetTotal??'未保存'} ／ 読み取り確認済み件数：{run.savedRecords??'未保存'}</p>
+     <p>取得先から読み取った費用：{run.costUsd===null?'未確認':`${run.costUsd.toLocaleString('en-US',{maximumFractionDigits:6})} USD（精算前）`}</p>
+     <p>外部保存先の削除：{run.cleanup==='deleted'?'確認済み':run.cleanup==='manual_cleanup_required'?'管理者確認が必要':run.cleanup==='pending'?'確認中':run.cleanup==='retained_for_recovery'?'取得結果を保持・確認待ち':'未保存'}</p>
+     {run.reason!=='UNCLASSIFIED'&&<p>理由コード：{run.reason}</p>}
+    </section>)}
+   </>}
    {record.profileRuns.map(run=><div key={run.batch} className="panel live-card">
     <h4>プロフィール取得 {run.batch}件目</h4>
     <p>保存時の実行状態：{run.status} ／ 処理位置：{run.phase}</p>

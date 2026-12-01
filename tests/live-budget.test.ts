@@ -112,7 +112,8 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     const winner=results[0].status==='fulfilled'?a:b;
     const first=await reserveLive(owner,winner),again=await reserveLive(owner,winner);
     expect(again.id).toBe(first.id);expect(again.created).toBe(false);
-    const samePost=await reserveLive(owner,{...winner,requestKey:randomUUID()});expect(samePost.id).toBe(first.id);
+    const samePost=await reserveLive(owner,{...winner,url:winner.url+'?bqrl=fixture_share&igsh=fixture_share',requestKey:randomUUID()});expect(samePost.id).toBe(first.id);expect(samePost.created).toBe(false);
+    expect((await ownedLive(owner,first.id))[0].url).toBe(winner.url);
     expect(await ownedLive('unrelated@example.test',first.id)).toEqual([]);
     const ledger=(await query('SELECT * FROM live_budget_months WHERE period=$1',[period]))[0];expect(ledger.reserved_yen).toBe(300);
     await settleLive(first.id,0.1,{test:true});await settleLive(first.id,0.1,{test:true});
