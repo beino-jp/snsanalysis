@@ -7,6 +7,7 @@ import {stoppedRetryFixture} from '../fixtures/profile-retry';
 import {stoppedReadbackFixture} from '../fixtures/profile-readback';
 import {stoppedAudienceFixture} from '../fixtures/continuation';
 import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
+import {stoppedQuotaFixture} from '../fixtures/profile-quota';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
 const owner='client-fixture@example.test',peer='peer-fixture@example.test';
@@ -164,4 +165,30 @@ test('admin can read the failed AI HTTP category and restart registration withou
   expect(await page.content()).not.toMatch(/PRIVATE_ERROR|PRIVATE_WORKFLOW/);await expect(page.getByRole('button',{name:'取得済みの対象から分析を続ける',exact:true})).toHaveCount(0);
   await page.reload();expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});
+
+for(const [width,blocked]of [[1440,false],[375,false],[1440,true]] as const)test(`Apify quota recovery preview is read-only at ${width}px (blocked ${blocked})`,async({page,context,baseURL})=>{
+ await page.setViewportSize({width,height:900});await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+ const {row}=stoppedQuotaFixture(),quotaId=randomUUID(),db=database();await db.connect();let previous:any,starts=0,previews=0,releaseStart=()=>{};
+ const startGate=new Promise<void>(resolve=>{releaseStart=resolve;});
+ try{
+  previous=(await db.query('SELECT * FROM live_budget_months WHERE period=$1',[row.period])).rows[0];
+  await db.query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,0,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=0,reserved_yen=3000',[row.period]);
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint,created_at) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6,$7)",[quotaId,'admin-fixture@example.test',randomUUID(),row.url,row.period,JSON.stringify(row.checkpoint),new Date(Date.now()+1000)]);
+  for(const op of stoppedQuotaFixture().operations)await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[quotaId,op.key,op.state]);
+  await page.route(`**/api/live-analyses/${quotaId}/quota-resume`,async route=>{
+   const input=route.request().postDataJSON();
+   if(input.action==='preview'){previews++;return blocked?route.fulfill({status:409,json:{error:'Apifyの有料利用枠を確認できません。'}}):route.fulfill({json:{review:'a'.repeat(64),people:408,savedProfiles:19,retryPeople:20,remainingProfiles:388,estimatedYen:1051,unconfirmedCostCeilingUsd:0.052}});}
+   expect(input).toEqual({action:'start',review:'a'.repeat(64)});starts++;await startGate;return route.fulfill({json:{id:quotaId}});
+  });
+  await page.goto('/admin/live-status');const section=page.getByRole('region',{name:'Apify利用枠変更後の再開'});await expect(section).toBeVisible();expect(previews).toBe(0);expect(starts).toBe(0);
+  await section.getByRole('button',{name:'Apifyの利用枠と実行履歴を確認'}).click();expect(starts).toBe(0);
+  expect((await db.query('SELECT checkpoint FROM live_analyses WHERE id=$1',[quotaId])).rows[0].checkpoint).toEqual(row.checkpoint);
+  if(blocked){await expect(section.getByRole('alert')).toContainText('有料利用枠を確認できません');await expect(section.getByRole('button',{name:'保存済みデータを使って分析を再開'})).toHaveCount(0);return;}
+  await expect(section.getByText(/残り388人のプロフィール確認/)).toBeVisible();expect(previews).toBe(1);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/quota-resume-${width}.png`,fullPage:true});
+  const start=section.getByRole('button',{name:'保存済みデータを使って分析を再開'});await start.click();await expect.poll(()=>starts).toBe(1);await expect(section.getByRole('button',{name:'再開を受け付けています…'})).toBeDisabled();releaseStart();await expect(page).toHaveURL(/\/analyze\/history$/);expect(starts).toBe(1);
+ }finally{
+  releaseStart();await db.query('DELETE FROM live_analyses WHERE id=$1',[quotaId]);if(previous)await db.query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[row.period,previous.spent_yen,previous.reserved_yen]);else await db.query('DELETE FROM live_budget_months WHERE period=$1',[row.period]);await db.end();
+ }
 });

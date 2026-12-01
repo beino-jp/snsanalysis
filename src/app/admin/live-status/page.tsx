@@ -3,6 +3,7 @@ import {requireInternalAuth} from '@/server/auth';
 import {latestLiveDiagnostic} from '@/server/live/diagnostics';
 import LiveContinuation from '@/components/live-continuation';
 import LiveRecovery from '@/components/live-recovery';
+import LiveProfileQuotaRecovery from '@/components/live-profile-quota-recovery';
 export const dynamic='force-dynamic';
 export default async function LiveStatus(){
  let owner:string;
@@ -48,5 +49,6 @@ export default async function LiveStatus(){
   </section>}
   {record?.continuation&&<LiveContinuation id={record.id} plan={record.continuation}/>}
   {record?.canRecover&&<LiveRecovery id={record.id}/>}
+  {record?.profileQuota&&<LiveProfileQuotaRecovery id={record.id} savedProfiles={record.profileQuota.savedProfiles}/>}
  </main>;
 }

@@ -27,3 +27,11 @@ export async function orchestrateRemaining(step:{do<T>(name:string,options:any,f
  await durableStep(step,'live-remaining-finish',{retries:{limit:0,delay:'1 second'},timeout:'5 minutes'},async()=>{await run('finish');return {saved:true};});
  return {status:'completed'};
 }
+export async function orchestrateProfiles(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},run:(stage:LiveStage)=>Promise<void>,range:{startBatch:number;people:number}){
+ if(!Number.isInteger(range.startBatch)||range.startBatch<0||range.startBatch>=profileBatchCount(range.people))throw Error('WORKFLOW_RANGE_INVALID');
+ const execute=async(stage:LiveStage)=>durableStep(step,`live-quota-${stage}`,{retries:{limit:0,delay:'1 second'},timeout:typeof stage==='string'&&stage.startsWith('profile-batch-')?'15 minutes':'5 minutes'},async()=>{await run(stage);return {saved:true};});
+ for(let batch=range.startBatch;batch<profileBatchCount(range.people);batch++)await execute(`profile-batch-${batch}`);
+ await execute('profile-finish');
+ for(let index=0;index<range.people;index+=2)await durableStep(step,`live-quota-audience-${index}`,{retries:{limit:0,delay:'1 second'},timeout:'5 minutes'},async()=>{await run(index);if(index+1<range.people)await run(index+1);return {saved:true};});
+ await execute('finish');return {status:'completed'};
+}
