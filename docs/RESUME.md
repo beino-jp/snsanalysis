@@ -824,3 +824,11 @@ main dfc5fdf986aae0eb180bed6c3ab564e60d819360のtree一致、verify/Workers Buil
 PR#31 https://github.com/beino-jp/snsanalysis/pull/31 を最終head ad74234eabc41f94708f61be981c40a3abd3e1cfでCI2件成功後に統合。PostgreSQL込み70ファイル/382テスト、最終の一般向け公開データ/表示21テスト、Cloudflareビルド（型検査含む）、明示config dry-run成功。workerd/Chromiumの対象4ファイル35ケースはPC/375px、通常結果、金額なしの見積拒否/予算停止、一般ユーザーの管理者画面/API拒否、管理者の費用表示、元のDB金額不変を確認した。最初の全42ケース実行では、新規テストのalertがNext.js announcerにも一致した1件を直し、今回の対象外の旧デモ/招待fixtureに必要なChrome/5432 DBがない5件は成功扱いしない。最終対象35件は全成功。ローカルWorker/DBは停止済み。実サービスの有料処理は起動していない。
 
 統合main 0955a8f97453d2ad1c0a9b9e1b8e35ac153e6822と最終headのtree一致。Workers Buildsは失敗（Build ce6f7ed1-dd78-4f9f-885e-5949f7d829be）。GitHubのcheck outputにはログ本文/注釈なしで原因未確定。GitHub Checksのrerequest APIは接続権限checks=write不足で403となり、再試行は起動していない。これは自動承認レビューの拒否ではなく外部API権限の拒否。こちらにはCloudflare認証がないため、本人へ失敗Buildの末尾エラー文を確認依頼中。配置済みと報告しない。一般向けの金額非表示は旧版の例外/APIに残っており、この失敗を解消して新しいBuildの成功を確認することが残件。
+
+## 2026-12-01 配置時の起動CPU制限10021
+
+本人の追加ログ画像で、POST Worker versionsの検証が「Script startup exceeded CPU time limit / code10021」で拒否されたと確認。以前の分析中のCPU停止とは別であり、limits.cpu_ms=300000をさらに上げる対応ではない。公式のWorker起動処理はグローバルスコープ1秒以内：https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time 。
+
+既存entryがLiveAnalysisWorkflowのpipeline、mock分析、retentionを静的importし、o200k_baseの辞書を含む依存を読み込み時に初期化していた。各処理を実行時のdynamic importへ移し、Wranglerのminify=true/keep_names=trueを明示して設定ガードで固定する。Workflowのexport名、ステップ名、予約/paid intent、復旧範囲、入力上限、モデル/トークン計算、300000ms設定は維持する。実際の取得・AI・再開はこの作業から起動しない。
+
+同じ端末のwrangler check startupで、修正前active686.3ms、遅延importだけ522.3ms、遅延import+圧縮281.5msを観測。bundleは21685.79→14918.85KiB。これはローカルの参考計測で、Cloudflare側の起動時間や配置成功の保証ではない。最終Build成功を別途確認する。テストはminifyしたworkerd内で未使用のheavy moduleを初期化しないこと、実行したWorkflow/retentionだけを一度初期化することと既存の処理順を確認する。

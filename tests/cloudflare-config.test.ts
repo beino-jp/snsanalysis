@@ -2,6 +2,10 @@ import {readFileSync} from 'node:fs';
 import {it,expect,vi} from 'vitest';
 import {checkCloudflareConfig} from '../scripts/check-cloudflare-config.mjs';
 import {liveLimits} from '../src/server/live/budget';
+it('keeps Worker minification and diagnostic names enabled for the startup CPU limit',()=>{
+ const config=JSON.parse(readFileSync('wrangler.json','utf8'));expect(config.minify).toBe(true);expect(config.keep_names).toBe(true);
+ for(const patch of [{minify:false},{minify:undefined},{keep_names:false},{keep_names:undefined}])expect(()=>checkCloudflareConfig({...config,...patch})).toThrow();
+});
 it('isolates the new worker and rejects unrelated routes, public previews and embedded secrets',()=>{
  const config=JSON.parse(readFileSync('wrangler.json','utf8'));
  expect(()=>checkCloudflareConfig(config)).not.toThrow();

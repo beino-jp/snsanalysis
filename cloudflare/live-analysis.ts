@@ -1,6 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { withDatabaseUrl } from '../src/server/db';
-import { runLiveStage, stopLive,liveCheckpoint } from '../src/server/live/pipeline';
 import {reportLiveFailure,recordLiveFailure,recordWorkflowFailure} from '../src/server/live/failure';
 import {orchestrateLive,orchestrateRemaining,orchestrateProfiles,cachedExecutionMode} from '../src/server/live/orchestrate';
 import type {LiveStage} from '../src/server/live/profile-plan';
@@ -11,6 +10,8 @@ export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string;mode
   async run(event:WorkflowEvent<{id:string;mode?:'remaining'|'profiles';startIndex?:number;startBatch?:number}>,step:WorkflowStep){
     const id=event.payload.id;
     if(!/^[0-9a-f-]{36}$/.test(id))throw Error('INVALID_JOB_ID');
+    // AI/tokenizer initialization belongs to an invocation, not Worker startup.
+    const {runLiveStage,stopLive,liveCheckpoint}=await import('../src/server/live/pipeline');
     const db=<T>(fn:()=>Promise<T>)=>withDatabaseUrl(this.env.HYPERDRIVE.connectionString,fn);
     try{
       const run=async(stage:LiveStage)=>{
