@@ -57,6 +57,7 @@ export function liveView(row:Record<string,any>){
  const received=Number(row.profiles_received);
  const profileProgress=row.status==='profiles'&&Number.isInteger(target)&&target>0&&target<=1020&&Number.isInteger(received)&&received>=0&&received<=target?{completed:received,total:target}:undefined;
  const progress=Number.isInteger(target)&&target>0&&target<=1020&&Number.isInteger(processed)&&processed>=0&&processed<=target?{completed:processed,total:target}:undefined;
- return {...profileProgress?{profileProgress}:{},...progress?{progress}:{},id:row.id,url:row.url,status:finishedPending?'completed':row.status,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,costUsd:row.cost_usd,error:finishedPending?null:row.error,createdAt:row.created_at,report:publicReport};
+ // Financial details and internal stop messages belong to the admin endpoint.
+ return {...profileProgress?{profileProgress}:{},...progress?{progress}:{},id:row.id,url:row.url,status:finishedPending?'completed':row.status==='budget_stopped'?'manual_check_required':row.status,error:finishedPending||!row.error?null:'処理を停止しています。同じ分析を登録し直さず、管理者へお問い合わせください。',createdAt:row.created_at,report:publicReport};
 }
 export type LiveView=ReturnType<typeof liveView>;

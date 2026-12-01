@@ -6,7 +6,7 @@ import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
-type Quote={unavailableReason?:'preparing'|null;estimatedYen:number;estimateLimitYen:number;scopeMode?:'comments'|'comments_and_likes'|'available_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
+type Quote={unavailableReason?:'preparing'|null;scopeMode?:'comments'|'comments_and_likes'|'available_likes';url:string;scope:string;note:string;canStart:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  const abort=new AbortController(),cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
  const timer=setTimeout(cancel,30000);
@@ -56,16 +56,14 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   starting.current=true;setBusy(true);setError('');setStartNotice('利用枠と分析の受付状況を確認しています…');let submitted=false;
   try{
    const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
-   if(!Number.isFinite(quote.estimatedYen)||quote.estimatedYen<0)throw Error('分析に必要な設定を確認できませんでした。時間をおいてお試しください。');
-   if(quote.estimatedYen>3000)throw Error('推定費用が3,000円を超えるため、この分析は開始できません。');
-   if(quote.canStart===false)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
+   if(quote.canStart!==true)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
    key.current=crypto.randomUUID();submitted=true;
    setStartNotice('分析の開始を登録しています…');
    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
    if(typeof result?.id!=='string'||!result.id.trim())throw Error('START_RESPONSE_INVALID');
    setSelected(result.id);
    const existing=rows.find(row=>row.id===result.id);
-   const acknowledged=existing??{id:result.id,url:quote.url,status:'queued' as const,createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null};
+   const acknowledged=existing??{id:result.id,url:quote.url,status:'queued' as const,createdAt:new Date().toISOString(),error:null,report:null};
    pendingStart.current=acknowledged;setAwaitingHistory(true);setRows(previous=>previous.some(row=>row.id===result.id)?previous:[acknowledged,...previous]);
    setStartNotice(existing?'登録済みの分析を下に表示しました。進み具合を確認できます。':'分析を受け付けました。下の履歴に新しい分析を表示しています。');
    requestAnimationFrame(()=>history.current?.scrollIntoView({behavior:'smooth',block:'start'}));
@@ -111,7 +109,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
-     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} actualYen={current.actualYen}/>}
+     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report}/>}
     </>}
    </section>
    <p className="analysis-footer-note">公開されている本人の記述をもとに集計します。非公開の情報や、根拠のない属性は推測しません。</p>

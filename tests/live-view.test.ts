@@ -24,7 +24,7 @@ it('filters historical sensitive tags and recomputes people counts without chang
  const row={actual_yen:20,report:{audience:{people:[person,{...person,username:'fixture_other',interests:[interest('政治'),interest('旅行')]}]}}};
  const before=JSON.stringify(row),view=liveView(row);
  expect(view.report?.interestPeople).toBe(1);expect(view.report?.analyzedPeople).toBe(2);
- expect(view.report?.interests).toEqual([{label:'旅行',count:1}]);expect(view.actualYen).toBe(20);
+ expect(view.report?.interests).toEqual([{label:'旅行',count:1}]);expect(row.actual_yen).toBe(20);expect(view).not.toHaveProperty('actualYen');
  expect(JSON.stringify(view)).not.toMatch(/politics|政治|fixture_person/);
  expect(JSON.stringify(row)).toBe(before);
 });
@@ -58,13 +58,13 @@ it('shows aggregate retrieval gaps without treating unavailable users as private
  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
  const report={displayedLikes:100,displayedComments:2,commentRecords:2,uniqueCommenters:2,profileCoverage:{requested:2,received:1,unavailable:1,privateData:'MUST_NOT_EXPOSE'},audience:{people:['fixture_a','fixture_b'].map(username=>({username,status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}))}};
  const view=liveView({report});expect(view.report?.profileCoverage).toEqual({requested:2,received:1,unavailable:1});expect(view.report?.gender).toEqual({不明:2});expect(view.report?.privatePeople).toBe(0);
- const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
  expect(liveView({report:{...report,profileCoverage:{requested:2,received:2,unavailable:1}}}).report?.profileCoverage).toBeUndefined();
 });
 it('shows AI response gaps separately from profile retrieval and excludes raw retry details',()=>{
  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]},report={displayedLikes:100,displayedComments:1,commentRecords:1,uniqueCommenters:1,aiQuality:{retried:1,incomplete:1,refused:0,privateDetail:'PRIVATE_AI'},audience:{people:[{username:'private_fixture',status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}]}};
  const view=liveView({report});expect(view.report?.aiQuality).toEqual({retried:1,incomplete:1,refused:0});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_AI|private_fixture/);
- const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!,actualYen:null}));expect(html).toContain('AIの有効な応答を確認できなかった');
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).toContain('AIの有効な応答を確認できなかった');
  expect(liveView({report:{...report,aiQuality:{retried:1,incomplete:1,refused:2}}}).report?.aiQuality).toBeUndefined();
 });
 it('joins actual campaign matches to audience features instead of assuming they are interest-tagged people',()=>{
