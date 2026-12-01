@@ -26,7 +26,7 @@ function shareText(texts:string[],budget:number){
  }
  return retained.map((text,i)=>completeExcerpt(texts[i],text.length));
 }
-export function profileInputs(items:any[],expanded:boolean):PublicProfileInput[]{
+export function profileInputs(items:any[],_expanded:boolean):PublicProfileInput[]{
  return items.map(p=>{
   if(typeof p.username!=='string'||!/^[A-Za-z0-9_.]{1,30}$/.test(p.username)||(p.latestPosts!=null&&!Array.isArray(p.latestPosts)))throw Error('PROFILE_OUTPUT_INVALID');
   const privateAccount=!!(p.private||p.isPrivate);
@@ -36,8 +36,8 @@ export function profileInputs(items:any[],expanded:boolean):PublicProfileInput[]
   const rawPosts=(privateAccount?[]:p.latestPosts??[]).slice(0,selfDescription?19:20).map((post:any)=>({caption:publicText(post?.caption,100000),publishedAt:typeof post?.timestamp==='string'&&Number.isFinite(Date.parse(post.timestamp))?new Date(post.timestamp).toISOString():null})).filter((post:any)=>post.caption.trim().length>0);
   const posts=rawPosts.map((post:any)=>({...post,caption:completeExcerpt(post.caption,400)})).filter((post:any)=>post.caption.length>0);
   const fullBio=publicText(p.biography,100000);
-  const biography=completeExcerpt(fullBio,expanded&&posts.length?Math.min(500,1500-selfDescription.length):1500-selfDescription.length);
-  const captions=expanded?shareText(posts.map((post:any)=>post.caption),1500-selfDescription.length-biography.length):posts.map((post:any)=>post.caption);
+  const biography=completeExcerpt(fullBio,posts.length?Math.min(500,1500-selfDescription.length):1500-selfDescription.length);
+  const captions=shareText(posts.map((post:any)=>post.caption),1500-selfDescription.length-biography.length);
   const latestPosts=posts.map((post:any,i:number)=>({...post,caption:captions[i]})).filter((post:any)=>post.caption.length>0);
   const inputAudit:InputAudit={version:1,availableCharacters:selfDescription.length+fullBio.length+rawPosts.reduce((n:number,post:any)=>n+post.caption.length,0),retainedCharacters:selfDescription.length+biography.length+latestPosts.reduce((n:number,post:any)=>n+post.caption.length,0),availablePosts:rawPosts.length,retainedPosts:latestPosts.length};
   return {username:p.username.toLowerCase(),private:privateAccount,...selfDescription?{selfDescription}:{},biography,latestPosts,inputAudit};

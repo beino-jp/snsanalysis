@@ -14,8 +14,8 @@ it('validates a whole page and retains only public bio and explicit name notes f
  const p=profileInputs([{username:'private',private:true,fullName:'PRIVATE_NAME｜30代女性',biography:'公開自己紹介',latestPosts:[{caption:'PRIVATE_POST'}]}],true)[0];
  expect(p).toMatchObject({private:true,selfDescription:'30代女性',biography:'公開自己紹介',latestPosts:[]});expect(JSON.stringify(p)).not.toMatch(/PRIVATE_NAME|PRIVATE_POST/);
 });
-it('uses all returned captions within 1500 characters instead of spending everything on the first four',()=>{
- const [p]=profileInputs([{username:'fixture',biography:'自己紹介',latestPosts:Array.from({length:20},(_,i)=>({caption:`投稿${i}：旅行に行きました。`+'旅行の説明。'.repeat(100),timestamp:'2026-11-01T00:00:00Z'}))}],true);
+it.each([true,false])('shares the 1500-character input budget across returned captions (expanded %s)',expanded=>{
+ const [p]=profileInputs([{username:'fixture',biography:'自己紹介',latestPosts:Array.from({length:20},(_,i)=>({caption:`投稿${i}：旅行に行きました。`+'旅行の説明。'.repeat(100),timestamp:'2026-11-01T00:00:00Z'}))}],expanded);
  expect(p.latestPosts).toHaveLength(20);expect(p.latestPosts[19].caption).toContain('投稿19：');
  expect(p.biography.length+p.latestPosts.reduce((n,post)=>n+post.caption.length,0)).toBeLessThanOrEqual(1500);
  expect(p.latestPosts.every(post=>post.publishedAt==='2026-11-01T00:00:00.000Z')).toBe(true);

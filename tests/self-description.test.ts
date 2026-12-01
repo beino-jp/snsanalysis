@@ -75,4 +75,6 @@ it('analyzes public profile text for a private account while excluding private c
  const privatePostsOnly={...profile,biography:'',selfDescription:undefined,latestPosts:[{caption:'PRIVATE_POST'}]};
  expect(hasProfileText(privatePostsOnly)).toBe(false);expect(personPrompt({profileInputs:[privatePostsOnly]},'fixture').texts).toEqual([]);
  expect(run('娘が大阪在住の32歳女性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
+ expect(run('友達が大阪在住の32歳女性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
+ expect(run('彼は大阪在住の32歳男性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
 });

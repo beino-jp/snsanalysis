@@ -22,7 +22,7 @@ export function displaySelfDescription(value:unknown){
 }
 function selfStatement(text:string){
  // Only known self-introduction grammar; never scan for an age anywhere in prose.
- const local=/^.{1,25}(?:在住|出身|勤務)の((?:[1-9]0代|\d{1,3}歳)(?:の)?(?:女性|男性)?)(?:です)?[!！]?$/u.exec(text);
+ const local=/^[\p{Script=Han}\p{Script=Katakana}ーA-Za-z]{1,25}(?:在住|出身|勤務)の((?:[1-9]0代|\d{1,3}歳)(?:の)?(?:女性|男性)?)(?:です)?[!！]?$/u.exec(text);
  if(local&&!/[「」『』“”"?？]|では|じゃ|かもしれ|らしい/u.test(text))return local[1];
  const role=/^((?:[1-9]0代(?:前半|後半)?|\d{1,3}歳)(?:の)?(?:女性|男性)?)(?:の)?(?:会社員|社会人|大学生|学生|ワーママ|ワーパパ|主婦|主夫)(?:です)?[!！]?$/u.exec(text);
  if(role)return role[1];
