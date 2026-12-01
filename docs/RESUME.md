@@ -864,3 +864,21 @@ PR#33 https://github.com/beino-jp/snsanalysis/pull/33 を最終head00df91f193491
 新しい本人の画面は作成12/1 18:52:11、acquire/PROVIDER_HTTP_502でmanual_check_required。取得journal ready、3実行/3run ID保存、保存済み対象10人、プロフィール0実行、判定0人、未確定AIなし、3,000円予約保持。AI/CPUや以前の無料枠403を原因と決めつけない。現行adminは3件それぞれの状態を表示していなかったので、既存の安全なsnapshotを表示し、保存件数も各stepのpost/comment/like集計から出す。raw run ID/本文/キーは表示しない。
 
 今後の502/503/504に対してGET/listのみ最大2回の短い再読取を追加し、SDK全体のmaxRetries=0と有料startの1回限りを維持する。読み取り失敗が続いた場合は既存runとストレージを削除せずretained_for_recoveryで保持する（元のstart timeout/capは有効）。今回の旧コードで既に停止した実行の結果が残っているかは未確認。旧finallyではread失敗時でもabort/deleteへ進む場合があるため、今回の3取得記録のstatus/phase/cleanup/保存件数を照合するまで、再開/新規取得/予約解除は行わない。再開できたと報告しない。
+
+### PR#34 配置完了・今回の取得履歴を確認待ち
+
+PR#34 https://github.com/beino-jp/snsanalysis/pull/34 を最終head75a50925978d4308780148c256154093b43bc503のCI2件成功後に統合。PostgreSQL込み72ファイル/408テスト、関連51テスト（workerd token計測含む）、Cloudflareビルド/型検査成功。PC/375px等の関連35ブラウザケースが成功し、狭い画面で記入例が切れないよう短いplaceholder＋展開式の詳しい例へ整えた最終版で入口4ケースを再検証して成功。補助admin実ブラウザ確認で投稿/コメント/いいねの3カード・保存件数・個別情報なし・POSTなし・checkpoint不変を確認した（初回補助fixtureの月間ledger未作成による外部キーエラーはfixtureを整えて解消）。有料startの502は1回のみ、GET/listの一時502は最大2回再読取、継続502は元run/data保持を検証した。実サービスの有料処理は未実行。
+
+統合main6f814d9c5a98b0d7dcf050b23bcbc9bb1da6d63bと最終headのtree一致。main verify/Workers Builds成功（Build2f7cf5a2-ae2f-412d-9b78-f9d8b1bfeccd、Version941aa59f-91c1-4f31-a4d3-374b203edb12）。公開login HTTP200のHTMLに新wordmark、実際にリンクされたCSSにbrand-wordmark/analysis-brief-exampleを確認。未認証admin307。ローカルWorker/DBは停止済み。
+
+本人へ管理者画面を再読込し、作成18:52:11の「投稿・コメント・いいねの取得履歴」→「いいねの取得」カード全体を求めて回答待ち。今回旧コードのrun/dataが残っているか未確認で、再開成功とは報告しない。ready/3run ID/対象10人/プロフィール・AI未開始/PROVIDER_HTTP_502だけで再取得を許可しない。旧finallyでは取得結果未確認でもdeleteへ進めたため、特にcleanup・costUsd・savedRecordsを確認する。新しい保持処理は既に削除された結果を復元するものではない。3,000円の既存予約とpaid intentを保持し、必要なら元の未知費用も含めた具体的な復旧範囲を確認してから進める。
+
+## 2026-12-01 いいね結果の削除を本人の記録で確認・限定復旧
+
+本人の追加管理者情報で、作成18:52:11は投稿verified/保存1件/cost0/cleanup deleted、コメントverified/保存10件/cost0/deleted、いいねREADY/waiting/保存件数なし/cost未確認/deletedと確認。投稿・コメントのprovider datasetTotalは0でも保存済みsummary/本文があるため、返却total=0を未取得と同一視しない。プロフィール/判定は未開始。READYは保存時の値であり、現在実行中とは扱わない。削除済みのいいねを単なるreadbackで復元できたとは言わない。
+
+新しい限定復旧は、元の月/3,000円予約/取得intent/10人の保存コメント/verified投稿とコメント/固定Buildとcap/未保存で削除済みのいいね/AI・プロフィール未開始を照合する。元Workflowがerrored/terminatedかと、元runがApify GETで不在かを確認し、403等を不在の証拠にしない。元の有料startとrun記録を保持し、同じ分析IDの新しい専用Workflowでいいねだけ最大1,000件を一度再取得する。投稿・コメント・案件の要件は保持し、元acquire intentはstartedのまま残す。新しいacquire-likes-retry intentも先に保存する。既存プロフィール/AIの小さいdurable stepへ進み、入力テキスト1,500文字を削らない。
+
+既存の復旧用入力上限5,000 tokens/出力1,600を使い、元の未確認いいね費用を1.32 USD、新規いいねcap1.32 USD、全プロフィールとAIの残費用を保守的に含める。保存コメント10件なら最大1,010人で計算上2,962円（元の投稿/コメント0・計画AI0の場合）、元3,000円枠内。実データの保存費用に応じたplanで上限超過なら拒否し、予約/利用額をリセットしない。完了時も不明費用1.32 USDを保持し、billingPendingとして結果だけを完了表示する。一般ユーザー向け費用非表示は維持する。別の復旧経路が未知費用を落として使われないようprofile quotaの対象からは除外する。
+
+管理者専用カードに再取得で費用が発生すること、保存済み情報、最大対象、未知費用込み見積もりを出す。ボタン押下時に再照合し、ロック下の状態/hash/月次残高を確認後、一度だけ新Workflowを起動する。競合/応答不明で再dispatchしない。現環境から実API取得/AI/再開/予約操作はまだ行っていない。配置成功後、本人の認証済み管理者画面から操作が必要。

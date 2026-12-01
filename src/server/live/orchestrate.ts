@@ -5,9 +5,9 @@ import {profileBatchCount,type LiveStage} from './profile-plan';
 export async function cachedExecutionMode(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},read:()=>Promise<boolean>){return step.do('live-execution-mode',{retries:{limit:0,delay:'1 second'},timeout:'1 minute'},read);}
 // Only small numeric/status results enter Workflow storage. Paid-unit intent and
 // personal data remain in PostgreSQL, including within a two-person AI step.
-export async function orchestrateLive(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},v2:boolean,run:(stage:LiveStage)=>Promise<void>,count:()=>Promise<number>){
- const execute=async(stage:LiveStage)=>{await durableStep(step,`live-${stage}`,{retries:{limit:0,delay:'1 second'},timeout:stage==='acquire'||stage==='profiles'||(typeof stage==='string'&&stage.startsWith('profile-batch-'))?'15 minutes':'5 minutes'},async()=>{await run(stage);return {saved:true};});};
- await execute('acquire');
+export async function orchestrateLive(step:{do<T>(name:string,options:any,fn:()=>Promise<T>):Promise<T>},v2:boolean,run:(stage:LiveStage)=>Promise<void>,count:()=>Promise<number>,first:'acquire'|'acquire-likes-retry'='acquire'){
+ const execute=async(stage:LiveStage)=>{await durableStep(step,`live-${stage}`,{retries:{limit:0,delay:'1 second'},timeout:stage==='acquire'||stage==='acquire-likes-retry'||stage==='profiles'||(typeof stage==='string'&&stage.startsWith('profile-batch-'))?'15 minutes':'5 minutes'},async()=>{await run(stage);return {saved:true};});};
+ await execute(first);
  if(!v2)await execute('profiles');
  const people=await durableStep(step,'live-audience-count',{retries:{limit:0,delay:'1 second'},timeout:'1 minute'},count);
  if(v2){

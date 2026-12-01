@@ -7,6 +7,7 @@ import {stoppedRetryFixture} from '../fixtures/profile-retry';
 import {stoppedReadbackFixture} from '../fixtures/profile-readback';
 import {stoppedAudienceFixture} from '../fixtures/continuation';
 import {ICE_CAMPAIGN_BRIEF} from '../../src/domain/live-campaign';
+import {stoppedLikersFixture} from '../fixtures/likes-recovery';
 import {stoppedQuotaFixture} from '../fixtures/profile-quota';
 test.skip(process.env.E2E_LIVE_FIXTURES!=='true','Local fixture Worker and fake credentials required.');
 test.use({launchOptions:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']}:undefined});
@@ -59,7 +60,7 @@ test('client sees only owned aggregates and cannot open admin data or recovery',
  const spoofed=await context.request.get(`/api/live-analyses?owner_email=${peer}&id=${ids[1]}`);
  expect((await spoofed.json()).map((row:{id:string})=>row.id)).toEqual([ids[0]]);
  for(const path of ['/api/validation-reports','/api/jobs','/api/campaigns'])expect((await context.request.get(path)).ok()).toBe(false);
- for(const endpoint of ['recover','continue','quota-resume']){const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/${endpoint}`,{headers:{origin:'https://test.example.test'},data:endpoint==='quota-resume'?{action:'preview'}:{review:'0'.repeat(64)}});expect(recovery.ok()).toBe(false);}
+ for(const endpoint of ['recover','continue','quota-resume','likes-resume']){const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/${endpoint}`,{headers:{origin:'https://test.example.test'},data:endpoint==='quota-resume'?{action:'preview'}:{review:'0'.repeat(64)}});expect(recovery.ok()).toBe(false);}
  await expect(page.getByRole('link',{name:'録画用デモ'})).toHaveCount(0);
  for(const path of ['/analyze/demo','/admin/mock']){await page.goto(path);await expect(page).toHaveURL(/\/analyze$/);}
  await page.goto('/admin/live-status');await expect(page).toHaveURL(/\/login$/);
@@ -204,5 +205,30 @@ for(const [width,blocked]of [[1440,false],[375,false],[1440,true]] as const)test
   const start=section.getByRole('button',{name:'保存済みデータを使って分析を再開'});await start.click();await expect.poll(()=>starts).toBe(1);await expect(section.getByRole('button',{name:'再開を受け付けています…'})).toBeDisabled();releaseStart();await expect(page).toHaveURL(/\/analyze\/history$/);expect(starts).toBe(1);
  }finally{
   releaseStart();await db.query('DELETE FROM live_analyses WHERE id=$1',[quotaId]);if(previous)await db.query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[row.period,previous.spent_yen,previous.reserved_yen]);else await db.query('DELETE FROM live_budget_months WHERE period=$1',[row.period]);await db.end();
+ }
+});
+
+for(const [width,blocked]of [[1440,false],[375,false],[375,true]] as const)test(`deleted liker recovery is explicit and read-only before a click at ${width}px (blocked ${blocked})`,async({page,context,baseURL})=>{
+ const source=stoppedLikersFixture(),id=randomUUID(),db=database();await db.connect();
+ const beforeLedger=(await db.query('SELECT * FROM live_budget_months WHERE period=$1',[source.row.period])).rows[0];
+ try{
+  await db.query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[source.row.period]);
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint,created_at) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6,$7)",[id,'admin-fixture@example.test',randomUUID(),source.row.url,source.row.period,JSON.stringify(source.row.checkpoint),new Date(Date.now()+1000)]);
+  await db.query("INSERT INTO live_operations(analysis_id,key,state) VALUES($1,'acquire','started')",[id]);
+  const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows[0];
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  await page.setViewportSize({width,height:1000});let starts=0;
+  await page.route(`**/api/live-analyses/${id}/likes-resume`,async route=>{starts++;expect(route.request().postDataJSON()).toEqual({review:expect.stringMatching(/^[a-f0-9]{64}$/)});return route.fulfill({status:blocked?409:200,json:blocked?{error:'元の実行を確認できませんでした。',diagnostic:'PROVIDER_HTTP_403'}:{id}});});
+  await page.goto('/admin/live-status');const panel=page.getByRole('region',{name:'いいね取得の復旧'});
+  await expect(panel).toContainText('コメント10人');await expect(panel).toContainText('いいねの再取得費用が発生');await expect(panel).toContainText('1.32 USD');await expect(panel).toContainText('2,962円');
+  expect(starts).toBe(0);expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows[0]).toEqual(before);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:`test-results/likes-recovery-${width}-${blocked}.png`,fullPage:true});
+  await panel.getByRole('button',{name:'投稿・コメントを保持して、いいねだけ再取得し続ける'}).click();
+  if(blocked){await expect(panel.getByRole('alert')).toContainText('確認コード：PROVIDER_HTTP_403');await expect(panel.getByRole('button')).toBeDisabled();}else await expect(page).toHaveURL(/\/analyze\/history$/);
+  expect(starts).toBe(1);expect((await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows[0]).toEqual(before);
+ }finally{
+  await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);
+  if(beforeLedger)await db.query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[source.row.period,beforeLedger.spent_yen,beforeLedger.reserved_yen]);else await db.query('DELETE FROM live_budget_months WHERE period=$1',[source.row.period]);await db.end();
  }
 });

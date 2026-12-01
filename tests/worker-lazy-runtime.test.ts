@@ -9,6 +9,7 @@ beforeAll(async()=>{
    globalThis.trace??={imports:[],stages:[],mock:0,cleanup:0};
    const mode=new URL(request.url).pathname,env={HYPERDRIVE:{connectionString:'fixture-only'}},step={do:async(name,options,fn)=>fn()},id='00000000-0000-4000-8000-000000000001';
    if(mode==='/live')await new LiveAnalysisWorkflow({},env).run({payload:{id}},step);
+   if(mode==='/likes')await new LiveAnalysisWorkflow({},env).run({payload:{id,mode:'likes'}},step);
    if(mode==='/mock')await new AnalysisWorkflow({},env).run({payload:{id,kind:'job'}},step);
    if(mode==='/invalid'){
     for(const workflow of [new LiveAnalysisWorkflow({},env),new AnalysisWorkflow({},env)])try{await workflow.run({payload:{id:'invalid',kind:'invalid'}},step);}catch{}
@@ -38,6 +39,7 @@ it('keeps expensive pipelines cold at startup and on invalid events, then loads 
  expect((await read('/')).imports).toEqual([]);expect((await read('/invalid')).imports).toEqual([]);
  const live=await read('/live');expect(live.imports).toEqual(['live']);expect(live.stages).toEqual(['acquire','profile-setup','profile-finish','finish']);expect(live.mock).toBe(0);expect(live.cleanup).toBe(0);
  expect((await read('/live')).imports).toEqual(['live']);
+ const likes=await read('/likes');expect(likes.imports).toEqual(['live']);expect(likes.stages.slice(-4)).toEqual(['acquire-likes-retry','profile-setup','profile-finish','finish']);
  const mock=await read('/mock');expect(mock.imports).toEqual(['live','mock']);expect(mock.mock).toBe(1);expect(mock.cleanup).toBe(0);
  const cleanup=await read('/cleanup');expect(cleanup.imports).toEqual(['live','mock','cleanup']);expect(cleanup.cleanup).toBe(1);
 });
