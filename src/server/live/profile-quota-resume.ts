@@ -10,6 +10,7 @@ import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
 import {personPrompt} from './person-prompt';
 import {promptTokenCeiling} from './token-budget';
 import type {RecoveryWorkflow} from './recovery';
+import {quotaAuditStep} from './quota-audit-error';
 const actor='apify/instagram-profile-scraper';
 // Limit this dependency to read methods; starting/deleting runs is not an audit capability.
 type QuotaReader={user():{get():Promise<any>;limits():Promise<any>};runs():{list(options:any):PromiseLike<any>}};
@@ -51,28 +52,28 @@ export function profileQuotaCandidate(row:any,operations:any[]){try{return profi
 // started, resurrected, aborted or deleted during either preview or audit.
 export async function auditProfileQuota(plan:ReturnType<typeof profileQuotaPlan>,client:QuotaReader,now=Date.now()){
  if(now<Date.parse(plan.windowEnd))throw Error('PROFILE_QUOTA_AUDIT_WAIT');
- const user=await client.user().get(),limits=await client.user().limits();
- if(user?.isPaying!==true||user.plan?.isEnabled!==true||typeof user.id!=='string'||!user.id||!Number.isFinite(limits?.limits?.maxMonthlyUsageUsd)||!Number.isFinite(limits?.current?.monthlyUsageUsd)||limits.current.monthlyUsageUsd<0||limits.limits.maxMonthlyUsageUsd-limits.current.monthlyUsageUsd<plan.profileAllowanceUsd+plan.unconfirmedCostCeilingUsd)throw Error('PROFILE_QUOTA_ACCOUNT_LIMIT');
- const page=await client.runs().list({limit:1,desc:true,startedAfter:plan.windowStart,startedBefore:plan.windowEnd});
- if(!page||!Array.isArray(page.items)||page.offset!==0||page.count!==0||page.total!==0||page.items.length!==0)throw Error('PROFILE_QUOTA_RUN_UNCONFIRMED');
+ const user=await quotaAuditStep('account',()=>client.user().get()),limits=await quotaAuditStep('limits',()=>client.user().limits());
+ await quotaAuditStep('limits',()=>{if(user?.isPaying!==true||user.plan?.isEnabled!==true||typeof user.id!=='string'||!user.id||!Number.isFinite(limits?.limits?.maxMonthlyUsageUsd)||!Number.isFinite(limits?.current?.monthlyUsageUsd)||limits.current.monthlyUsageUsd<0||limits.limits.maxMonthlyUsageUsd-limits.current.monthlyUsageUsd<plan.profileAllowanceUsd+plan.unconfirmedCostCeilingUsd)throw Error('PROFILE_QUOTA_ACCOUNT_LIMIT');});
+ const page=await quotaAuditStep('runs',()=>client.runs().list({limit:1,desc:true,startedAfter:plan.windowStart,startedBefore:plan.windowEnd}));
+ await quotaAuditStep('runs',()=>{if(!page||!Array.isArray(page.items)||page.offset!==0||page.count!==0||page.total!==0||page.items.length!==0)throw Error('PROFILE_QUOTA_RUN_UNCONFIRMED');});
  return {checkedAt:new Date(now).toISOString(),accountHash:hash(user.id),paidPlanVerified:true,noRunObserved:true,windowStart:plan.windowStart,windowEnd:plan.windowEnd};
 }
 async function inspect(owner:string,id:string,binding:RecoveryWorkflow,client:QuotaReader){
- const email=owner.toLowerCase(),row=(await query('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2',[id,email]))[0];
+ const email=owner.toLowerCase(),row=(await quotaAuditStep('source',()=>query('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2',[id,email])))[0];
  if(!row)refuse();
- const plan=profileQuotaPlan(row,await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id]));
- const old=await(await binding.get(`live-${id}`)).status();if(!['errored','terminated'].includes(old.status))throw Error('RECOVERY_WORKFLOW_NOT_STOPPED');
+ const plan=await quotaAuditStep('source',async()=>profileQuotaPlan(row,await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id])));
+ await quotaAuditStep('workflow',async()=>{const old=await(await binding.get(`live-${id}`)).status();if(!['errored','terminated'].includes(old.status))throw Error('RECOVERY_WORKFLOW_NOT_STOPPED');});
  const audit=await auditProfileQuota(plan,client);
  return {row,plan,audit,review:hash({source:plan.review,account:audit.accountHash})};
 }
 export async function previewProfileQuota(owner:string,id:string,binding:RecoveryWorkflow,client:QuotaReader=liveApifyClient(process.env.APIFY_TOKEN!)){
- liveLimits();const {row,plan,review}=await inspect(owner,id,binding,client);
- const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0];
+ await quotaAuditStep('configuration',liveLimits);const {row,plan,review}=await inspect(owner,id,binding,client);
+ const ledger=(await quotaAuditStep('budget',()=>query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period])))[0];
  if(!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>liveLimits().monthly)refuse();
  const {windowStart,windowEnd,profileAllowanceUsd,...publicPlan}=plan;return {...publicPlan,review};
 }
 export async function resumeProfileQuota(owner:string,id:string,review:string,binding:RecoveryWorkflow,client:QuotaReader=liveApifyClient(process.env.APIFY_TOKEN!)){
- const {monthly}=liveLimits(),{row,plan,audit,review:expectedReview}=await inspect(owner,id,binding,client);
+ const {monthly}=await quotaAuditStep('configuration',liveLimits),{row,plan,audit,review:expectedReview}=await inspect(owner,id,binding,client);
  if(expectedReview!==review)refuse();const workflowId=`live-profile-quota-${id}-${plan.batch}`;
  await transaction(async q=>{
   const ledger=(await q('SELECT * FROM live_budget_months WHERE period=$1 FOR UPDATE',[row.period]))[0];
