@@ -8,7 +8,24 @@ const note=/^(?:(?:年齢\s*[:：]\s*)?\d{1,3}歳(?:の)?(?:女性|男性)?|[1-9
 // Retain explicit self-description notes only, never the person's given name.
 export function displaySelfDescription(value:unknown){
  if(typeof value!=='string')return '';
- return value.slice(0,300).split(/[|｜/・()（）【】\n]/u).map(t=>t.trim()).filter(t=>t.length<=100&&note.test(digits(t))).slice(0,3).join('。').slice(0,120);
+ return value.slice(0,300).split(/[|｜/・()（）【】\n]/u).map(t=>{
+  const text=t.trim(),normalized=digits(text);
+  if(text.length>100||thirdParty.test(normalized))return '';
+  if(note.test(normalized))return text;
+  // A role does not establish age/gender. Only retain the age explicitly written
+  // before it; never send the remaining display name as demographic evidence.
+  const age=/^(?:[1-9]0代(?:前半|後半)?|\d{1,3}歳)(?=(?:ワーママ|ワーパパ|ママ|パパ|会社員|社会人|学生|主婦|主夫))/u.exec(normalized);
+  return age?text.slice(0,age[0].length):'';
+ }).filter(Boolean).slice(0,3).join('。').slice(0,120);
+}
+function selfStatement(text:string){
+ // Recognize an explicit opening statement joined to the writer's own hobby or
+ // location. Do not search arbitrary names, quoted speech or third-party prose.
+ const joined=/^((?:(?:[1-9]0代(?:前半|後半)?|\d{1,3}歳)(?:の)?(?:女性|男性)?|女性|男性))(?:です(?:が)?|で)(.+)$/u.exec(text);
+ if(!joined)return text;
+ const rest=joined[2].trim();
+ if(/女性|男性|\d.*(?:歳|代)|[「」『』“”"?？]|では|じゃ|かもしれ|らしい/u.test(rest))return text;
+ return /^(?:.{1,60}が(?:趣味|好き)(?:です)?[!！]?|趣味は.{1,60}(?:です)?[!！]?|.{1,30}在住(?:です)?[!！]?)$/u.test(rest)?joined[1]:text;
 }
 function date(value:string|null){
  if(!value)return null;const stamp=Date.parse(value);if(!Number.isFinite(stamp))return null;
@@ -58,8 +75,8 @@ export function applySelfDescription(person:AudiencePerson,sources:SelfSource[],
  for(const source of sources)for(const quote of parts(source.text)){
   if(quote.length>500)continue;
   const normalized=digits(quote),prefix=ownPrefix.exec(normalized),own=!!prefix;
-  if(source.field==='post'&&!own||thirdParty.test(normalized))continue;
-  const text=normalized.replace(ownPrefix,'').trim();
+  if(source.field==='post'&&!own||thirdParty.test(normalized)||/(?:では(?:ありません|ない|なく)|じゃ(?:ありません|ない)|かもしれ(?:ない|ません)|らしい)/u.test(normalized))continue;
+  const text=selfStatement(normalized.replace(ownPrefix,'').trim());
   if(/\d{1,3}\s*(?:歳|代|years?\s*old|y\.?o\.?)|(?:born|生年|生まれ|birthday|DOB)/iu.test(normalized)&&person.age.evidence.some(q=>quote.includes(q)))supportedModelAge=true;
   const gender=genderValue(text,own);if(gender)genders.push({values:new Set([gender]),quote});
   const age=ageValues(text,source,ref,!!prefix&&/生年|DOB/iu.test(prefix[0]));if(age)ages.push({values:age,quote});

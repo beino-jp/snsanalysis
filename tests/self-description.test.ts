@@ -8,6 +8,19 @@ const unknown={value:'不明' as const,confidence:0,reason:'',evidence:[]};
 const person:AudiencePerson={username:'fixture',status:'analyzed',gender:unknown,age:unknown,interests:[],description:''};
 const ref='2026-11-30T00:00:00Z';
 const run=(text:string,field:SelfSource['field']='biography',publishedAt:string|null=null,reference=ref)=>applySelfDescription(person,[{text,field,publishedAt}],reference);
+it.each(['30代女性で旅行と料理が趣味です','私は３０代女性で大阪在住です','30代女性ですが趣味は旅行です'])('retains explicit demographics joined to the author’s own description: %s',text=>{
+ const result=run(text);expect(result).toMatchObject({gender:{value:'女性'},age:{value:'30代'}});
+ expect(result.gender.evidence).toEqual([text]);expect(result.age.evidence).toEqual([text]);
+});
+it('uses an explicitly written age beside a display-name role without guessing gender or exposing the name',()=>{
+ expect(displaySelfDescription('３０代ワーママPRIVATE_NAME')).toBe('３０代');
+ expect(displaySelfDescription('PRIVATE_NAME｜25歳会社員')).toBe('25歳');
+ expect(displaySelfDescription('30代ママ向け情報')).toBe('');
+ expect(run(displaySelfDescription('３０代ワーママPRIVATE_NAME'),'display-name')).toMatchObject({gender:{value:'不明'},age:{value:'30代'}});
+});
+it.each(['30代女性で構成された旅行チームです','30代女性と旅行が趣味です','「30代女性で旅行が趣味です」','30代女性ではありません','30代女性で旅行が好きかもしれません'])('does not turn a group, quotation or uncertain/negative statement into self-description: %s',text=>{
+ expect(run(text)).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
+});
 it.each([['女性。25歳。旅行好き','女性','20代'],['性別：男性。年齢：６２歳','男性','60代以上'],['３０代女性','女性','30代'],["I'm a woman.\nI am 28 years old",'女性','20代']])('recovers explicit self-description without model inference: %s',(text,gender,age)=>{
  const result=run(text);expect(result.gender.value).toBe(gender);expect(result.age.value).toBe(age);for(const q of [...result.gender.evidence,...result.age.evidence])expect(text).toContain(q);
 });
@@ -36,7 +49,7 @@ it('keeps contradictory self-descriptions unknown and does not change interests 
  expect(applySelfDescription({...person,status:'private'},[{text:'女性。25歳',publishedAt:null}],ref).status).toBe('private');
 });
 it('rejects model demographic guesses grounded only in a name or a family member',()=>{
- for(const text of ['PRIVATE_NAME','娘25歳','ママ','犬25歳','私は25歳の娘がいます']){
+ for(const text of ['PRIVATE_NAME','娘25歳','ママ','犬25歳','私は25歳の娘がいます','30代女性ではありません','私は25歳かもしれません']){
   const guessed={...person,gender:{value:'女性' as const,confidence:1,reason:'model guess',evidence:[text]},age:{value:'20代' as const,confidence:1,reason:'model guess',evidence:[text]}};
   expect(applySelfDescription(guessed,[{text,field:'biography',publishedAt:null}],ref)).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
  }
