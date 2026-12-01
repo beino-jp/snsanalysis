@@ -4006,7 +4006,7 @@ label input,
 .report-input-breakdown{margin:14px 0;background:#f8fafc;border:1px solid #e1e8ee;border-radius:8px;padding:0 16px}.report-input-breakdown>div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;font-size:12px;border-bottom:1px solid #e4ebf0}.report-input-breakdown>div:last-child{border:0}.report-input-breakdown dt{color:#536d81}.report-input-breakdown dd{font-weight:650;margin:0;white-space:nowrap}
 .report-information .report-audit-unavailable{padding:14px 16px;border-left:3px solid #becddc;background:#f6f8fb;margin:16px 0}.report-information .live-source-details{margin-top:22px}
 @media(max-width:700px){
- .marketing-report-header{flex-direction:column;gap:16px}.marketing-report-header h3{font-size:21px}.live-card .report-print-button{padding:8px 10px;font-size:11px}
+ .marketing-report-header{flex-direction:column;gap:16px}.marketing-report .marketing-report-header h3{font-size:21px}.live-card .report-print-button{padding:8px 10px;font-size:11px}
  .report-section-nav{gap:6px 16px}.report-section-nav a{font-size:11px}.marketing-report .live-pr-outcome,.marketing-report .live-pr-outcome.has-matches{padding:16px}
  .marketing-report .live-fit-summary{padding:18px;gap:16px}.marketing-report .live-fit-points{border-right:0;padding-right:0}.marketing-report .live-fit-points>p>strong{font-size:56px}
  .marketing-report .live-pr-outcome>h4{font-size:18px}.report-next-actions{padding:0 14px 14px}.report-next-actions>div:last-of-type{grid-template-columns:1fr;gap:20px}
@@ -4014,7 +4014,7 @@ label input,
 }
 @media print{
  @page{size:A4;margin:14mm}
- body,.analysis-workspace{display:block!important;background:white!important;color:#172e41!important}.analysis-sidebar,.analysis-topbar,.analysis-footer-note,.analysis-start-form,#live-history,label[for=live-history],.analysis-history-url,.analysis-mobile-header,.analysis-page-heading,.analysis-overview,.analysis-section-heading,.analysis-result-controls,.analysis-refresh,.analysis-progress,.analysis-history-select,.report-print-button,.report-section-nav,.live-cohort-selection,.live-feature-options{display:none!important}
+ body,.analysis-workspace{display:block!important;background:white!important;color:#172e41!important}.analysis-sidebar,.analysis-topbar,.analysis-footer-note,.analysis-input-card,.analysis-start-form,#live-history,label[for=live-history],.analysis-history-url,.analysis-mobile-header,.analysis-page-heading,.analysis-overview,.analysis-section-heading,.analysis-result-controls,.analysis-refresh,.analysis-progress,.analysis-history-select,.report-print-button,.report-section-nav,.live-cohort-selection,.live-feature-options{display:none!important}
  .analysis-workspace .live-page,.analysis-workspace .live-card{margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;width:100%!important;max-width:none!important}
  .marketing-report{margin:0;padding:0;border:0}.marketing-report-header{padding-top:0}.marketing-report-header h3{font-size:22px}
  .marketing-report article,.marketing-report .live-outcome-criteria>section,.marketing-report .live-fit-summary,.marketing-report .live-distribution{break-inside:avoid}.marketing-report details>*{display:block!important}.marketing-report details>summary{font-weight:650;margin-bottom:8px}.marketing-report .live-pr-outcome,.marketing-report .live-audience-features,.marketing-report .live-feature-focus{border-color:#bfcbd5!important}
@@ -4022,3 +4022,6 @@ label input,
 }
 
 .report-metadata{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:11px;line-height:1.8;color:#5a7387;margin:0 0 18px}.report-metadata a{color:#466680}
+
+.report-print-url{display:none}
+@media print{.marketing-report .report-print-url{display:block;font-size:10px;color:#567086;overflow-wrap:anywhere;margin:0 0 12px}.marketing-report .marketing-report-header h3{font-size:22px}}

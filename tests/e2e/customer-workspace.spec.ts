@@ -271,10 +271,14 @@ for(const width of [1440,375])test(`marketing report shows evidence, actions, pu
  await result.getByRole('button',{name:'全員1,009人',exact:true}).click();
  await page.evaluate(()=>{(window as any).fixturePrintCalls=0;window.print=()=>{(window as any).fixturePrintCalls++;};});
  await result.getByRole('button',{name:'印刷・PDF保存'}).click();expect(await page.evaluate(()=>(window as any).fixturePrintCalls)).toBe(1);
+ const details=result.locator('details'),closedBefore=await details.evaluateAll(nodes=>nodes.filter(node=>!(node as HTMLDetailsElement).open).length);
+ expect(closedBefore).toBeGreaterThan(0);await page.evaluate(()=>dispatchEvent(new Event('beforeprint')));
+ await expect(result.getByLabel('対象人数の計算')).toBeVisible();expect(await details.evaluateAll(nodes=>nodes.every(node=>(node as HTMLDetailsElement).open))).toBe(true);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`test-results/marketing-report-${width}.png`,fullPage:true});
  await page.emulateMedia({media:'print'});await expect(page.locator('.analysis-sidebar')).toBeHidden();await expect(result.getByRole('button',{name:'印刷・PDF保存',includeHidden:true})).toBeHidden();
  await expect(result.locator('.report-metadata')).toContainText('全員（重複を除く） 1,009人');
  await page.pdf({path:`test-results/marketing-report-${width}.pdf`,format:'A4',printBackground:true});
+ await page.evaluate(()=>dispatchEvent(new Event('afterprint')));expect(await details.evaluateAll(nodes=>nodes.filter(node=>!(node as HTMLDetailsElement).open).length)).toBe(closedBefore);
  expect(mutations).toBe(0);
 });

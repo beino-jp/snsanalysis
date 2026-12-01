@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Heart,MessageCircle,Compass,Target,ArrowDown,Printer,ArrowUpRight} from 'lucide-react';
 import type {LiveView} from '../server/live/view';
 import {campaignFitScore} from '../domain/campaign-score';
@@ -87,6 +87,14 @@ function InterestCard({group}:{group:NonNullable<Report['interestGroups']>[numbe
 }
 
 export default function LiveResults({report,url,createdAt}:{report:Report;url?:string;createdAt?:string}){
+ const reportRoot=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  let opened:HTMLDetailsElement[]|null=null;
+  const before=()=>{if(opened)return;opened=[...reportRoot.current?.querySelectorAll<HTMLDetailsElement>('details:not([open])')??[]];for(const detail of opened)detail.open=true;};
+  const after=()=>{for(const detail of opened??[])detail.open=false;opened=null;};
+  window.addEventListener('beforeprint',before);window.addEventListener('afterprint',after);
+  return()=>{after();window.removeEventListener('beforeprint',before);window.removeEventListener('afterprint',after);};
+ },[]);
  const [selection,setSelection]=useState<'all'|'likes'|'comments'>('all');
  const [featureSelection,setFeatureSelection]=useState<'matched'|'all'>('matched');
  const scope=report.cohorts&&selection!=='all'?selection:'all';
@@ -95,9 +103,10 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
  const canFocus=data.campaign?.basis==='ai'&&!!data.matchedAudience&&data.matchedAudience.analyzedPeople>0&&data.matchedAudience.analyzedPeople===data.campaign.matchedPeople;
  const focused=canFocus&&featureSelection==='matched',features=focused?data.matchedAudience!:data,featureTotal=features.analyzedPeople;
  const groups=features.interestGroups?.filter(group=>group.label!=='その他の関心')??[],other=features.interestGroups?.find(group=>group.label==='その他の関心');
- return <section className="live-results marketing-report" aria-label="分析結果">
+ return <section ref={reportRoot} className="live-results marketing-report" aria-label="分析結果">
   <header className="marketing-report-header"><div><p className="report-section-kicker">MARKETING REPORT</p><h3>PRマーケティングレポート</h3><p>反応の数から、案件との接点と次の施策へ。</p></div><button type="button" className="report-print-button" onClick={()=>window.print()}><Printer size={16}/>印刷・PDF保存</button></header>
   <div className="report-metadata"><span>集計対象：{scope==='all'?'全員（重複を除く）':scope==='likes'?'いいねした人':'コメントした人'} {number(total)}人</span>{createdAt&&Number.isFinite(Date.parse(createdAt))&&<span>分析受付：{new Date(createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</span>}{url&&<a href={url} target="_blank" rel="noopener noreferrer">対象の投稿を開く ↗</a>}</div>
+  {url&&<p className="report-print-url">対象の投稿：{url}</p>}
   <nav className="report-section-nav" aria-label="レポートの項目"><a href="#report-assessment">案件の評価</a><a href="#report-audience">反応した人の特徴</a><a href="#report-coverage">調査範囲・情報量</a></nav>
   <p className="live-result-context" aria-label="分析対象の範囲">{report.engagement?<>投稿のいいね <strong>{number(report.displayedLikes)}件</strong> のうち、今回調べたのは <strong>{number(report.engagement.identifiedLikers)}人</strong>。コメントした <strong>{number(report.engagement.commentPeople)}人</strong> と合わせ、重複を除いた <strong>{number(report.analyzedPeople)}人</strong> の結果です。</>:<>投稿のコメント{number(report.displayedComments)}件のうち{number(report.commentRecords)}件を取得し、{number(report.analyzedPeople)}人を確認した結果です。いいねした人の一覧は未取得です。</>}</p>
   {report.engagement&&report.engagement.identifiedLikers<(report.engagement.likerLimit??20)&&report.displayedLikes>report.engagement.identifiedLikers&&<p className="live-acquisition-note" aria-label="取得上限と実際の人数">いいねの取得上限は{number(report.engagement.likerLimit??20)}人、今回の分析対象は{number(report.engagement.identifiedLikers)}人です。上限人数の取得を保証するものではありません。取得した一覧は{number(report.engagement.likerRecords)}件で、ユーザー名を確認できない記録は{number(report.engagement.unidentifiedLikers)}件です。重複と投稿者本人も対象から除いています。</p>}
