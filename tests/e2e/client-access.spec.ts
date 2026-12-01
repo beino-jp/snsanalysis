@@ -75,6 +75,18 @@ test('expired sessions and foreign origins are rejected before creating an analy
  try{expect((await db.query('SELECT id FROM live_analyses WHERE request_key=$1',[requestKey])).rows).toEqual([]);}finally{await db.end();}
 });
 
+test('a client stop shows administrator guidance without financial amounts or internal billing details',async({page,context,baseURL})=>{
+ const id=randomUUID(),db=database();await db.connect();
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,actual_yen,cost_usd,error,created_at) VALUES($1,$2,$3,$4,$5,300,'budget_stopped',301,1.003,$6,$7)",[id,owner,randomUUID(),'https://www.instagram.com/p/STOP_FIXTURE_ONLY/',period,'PRIVATE_BILLING 300円 USD 費用確認',new Date(Date.now()+1000)]);
+  await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  await page.goto('/analyze/history');await expect(page.getByRole('status')).toHaveText('管理者の確認が必要');await expect(page.getByRole('alert')).toContainText('管理者へお問い合わせください');
+  expect(await page.locator('main').innerText()).not.toMatch(/円|USD|費用|予算|料金|PRIVATE_BILLING/);
+  const rows=await(await context.request.get('/api/live-analyses')).json();expect(JSON.stringify(rows)).not.toMatch(/"[^"\n]*(?:cost|yen|budget|ceiling|price)[^"\n]*":|PRIVATE_BILLING/i);
+  expect((await db.query('SELECT actual_yen,cost_usd,error FROM live_analyses WHERE id=$1',[id])).rows[0]).toEqual({actual_yen:301,cost_usd:'1.003000',error:'PRIVATE_BILLING 300円 USD 費用確認'});
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});
+
 test('expanded quote checks the migrated database and budget without creating a reservation or starting a provider',async({context,baseURL})=>{
  await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
  const db=database();await db.connect();
