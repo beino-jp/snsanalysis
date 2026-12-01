@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link2,History,ArrowRight,RefreshCw,CheckCircle2,Users,Clock3} from 'lucide-react';
+import {ICE_CAMPAIGN_BRIEF} from '../domain/live-campaign';
 import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
@@ -92,8 +93,9 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
     <form onSubmit={start}>
      <label htmlFor="live-url">Instagramの公開投稿URL</label><div className="analysis-url-field"><Link2 size={19}/><input id="live-url" type="url" disabled={busy||startUncertain} required maxLength={500} value={url} placeholder="https://www.instagram.com/p/…/" onChange={event=>{setUrl(event.target.value);setError('');}}/></div>
      <p className="form-hint">Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。末尾のパラメータは自動で除きます。プロフィールURLは対象外です。</p>
-     <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={5} maxLength={1500} required aria-describedby="campaign-help" disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder={'例：親子向けアイススケートイベントのPR。\n確認したい人：アイススケートに関心がある人、子育て中の人。\n体験の条件：過去365日以内に本人が滑った経験。観戦・スケートボードは除く。'}/>
+     <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={5} maxLength={1500} required aria-describedby="campaign-help" disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="例：親子向けアイススケートイベントのPR。子育て中の人に届いたか確認したい。"/>
      <p className="form-hint" id="campaign-help">商品・イベント名と、確認したいことだけでも分析できます。例：「旅行のPR」。届けたい人・期間・含めたい条件・除きたい条件が具体的なほど、照合する観点や基準も具体的になります。公開情報に根拠がない項目は不明として扱います。</p>
+     <details className="analysis-brief-example"><summary>条件を詳しく書く記入例を見る</summary><p>{ICE_CAMPAIGN_BRIEF}</p></details>
      <p className="analysis-scope-note">取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。重複と投稿者本人を除き、公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
      <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<5}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>

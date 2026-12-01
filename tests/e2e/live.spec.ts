@@ -36,6 +36,10 @@ for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`UR
   await expect(page.getByText('Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。',{exact:false})).toBeVisible();
   await expect(page.getByLabel('広告案件の要件')).toHaveValue('');
   await expect(page.getByLabel('広告案件の要件')).toHaveAttribute('placeholder',/例：親子向け/);
+  await page.getByText('条件を詳しく書く記入例を見る',{exact:true}).click();
+  await expect(page.locator('.analysis-brief-example')).toContainText('過去365日以内');
+  await expect(page.locator('.analysis-brief-example')).toContainText('観戦・スケートボード・ローラースケートと区別');
+  await page.getByText('条件を詳しく書く記入例を見る',{exact:true}).click();
   await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
   await page.getByLabel('広告案件の要件').fill('旅行のPR');
   await expect(page.getByRole('checkbox')).toHaveCount(0);
