@@ -46,7 +46,12 @@ export async function reserveLive(owner:string,input:z.infer<typeof liveRequest>
     const scope=input.scopeMode??'comments';
     const old=(await q("SELECT id,url,COALESCE(checkpoint->>'scopeMode',report->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief',report->'campaignAssessment'->>'brief','') AS brief FROM live_analyses WHERE owner_email=$1 AND request_key=$2",[email,input.requestKey]))[0];
     if(old){if(old.url!==url||old.scope!==scope||old.brief!==(input.campaignBrief??''))throw Error('REQUEST_KEY_CONFLICT');result={id:old.id,created:false};return;}
-    const active=(await q("SELECT id,COALESCE(checkpoint->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief','') AS brief FROM live_analyses WHERE owner_email=$1 AND url=$2 AND status NOT IN ('completed','cancelled') LIMIT 1",[email,url]))[0];
+    // liveView displays these results as completed. Pending billing retains the
+    // old reservation, but must not silently turn a new request into the old run.
+    const active=(await q(`SELECT id,COALESCE(checkpoint->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief','') AS brief
+      FROM live_analyses WHERE owner_email=$1 AND url=$2 AND status NOT IN ('completed','cancelled')
+      AND NOT COALESCE(status='manual_check_required' AND report @> '{"source":"server-analysis","analysisFinished":true,"billingPending":true}'::jsonb,false)
+      LIMIT 1`,[email,url]))[0];
     if(active){if(active.scope!==scope||active.brief!==(input.campaignBrief??''))throw Error('ANALYSIS_SCOPE_CONFLICT');result={id:active.id,created:false};return;}
     if(ledger.spent_yen+ledger.reserved_yen+ceiling>monthly)throw Error('MONTHLY_BUDGET_LIMIT');
     const id=randomUUID();

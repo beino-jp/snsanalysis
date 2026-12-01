@@ -8,17 +8,24 @@ import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
 type Quote={unavailableReason?:'preparing'|null;estimatedYen:number;estimateLimitYen:number;scopeMode?:'comments'|'comments_and_likes'|'available_likes';url:string;ceilingYen:number;scope:string;note:string;canStart?:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
- const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
- if(response.status===401){location.href='/login';throw Error('ログインし直してください。');}
- const data=await response.json() as T&{error?:string};
- if(!response.ok)throw Error(data.error??'通信を確認できませんでした。');return data;
+ const abort=new AbortController(),cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
+ const timer=setTimeout(cancel,30000);
+ try{
+  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:abort.signal}:{cache:'no-store',signal:abort.signal});
+  if(response.status===401){location.href='/login';throw Error('ログインし直してください。');}
+  const data=await response.json() as T&{error?:string};
+  if(!response.ok)throw Error(data.error??'通信を確認できませんでした。');return data;
+ }catch(e){if(abort.signal.aborted&&!signal?.aborted)throw Error('通信の応答を確認できませんでした。「状態を更新」で履歴を確認してください。');throw e;}
+ finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 const activeStatuses=new Set(['queued','acquiring','profiles','analyzing']);
 export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolean;historyOnly?:boolean}){
  const [url,setUrl]=useState(''),[brief,setBrief]=useState(ICE_CAMPAIGN_BRIEF);
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
  const [loading,setLoading]=useState(true),[historyError,setHistoryError]=useState(''),[startUncertain,setStartUncertain]=useState(false);
+ const [startNotice,setStartNotice]=useState(''),[awaitingHistory,setAwaitingHistory]=useState(false);
  const key=useRef<string|null>(null),history=useRef<HTMLElement>(null),starting=useRef(false);
+ const pendingStart=useRef<LiveView|null>(null);
  const mounted=useRef(false),loadingHistory=useRef(false),loadSequence=useRef(0),controller=useRef<AbortController|null>(null);
  const load=useCallback(async(force=false)=>{
   if(loadingHistory.current&&!force)return;
@@ -26,7 +33,11 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   const sequence=++loadSequence.current;loadingHistory.current=true;
   try{
    const data=await request<LiveView[]>('/api/live-analyses',undefined,abort.signal);
-   if(mounted.current&&sequence===loadSequence.current){setRows(data);setHistoryError('');}
+   if(mounted.current&&sequence===loadSequence.current){
+    const pending=pendingStart.current;
+    if(pending&&data.some(row=>row.id===pending.id)){pendingStart.current=null;setAwaitingHistory(false);}
+    setRows(pendingStart.current?[pendingStart.current,...data]:data);setHistoryError('');
+   }
   }catch(e){
    if(mounted.current&&sequence===loadSequence.current&&!abort.signal.aborted)setHistoryError('最新の履歴を取得できませんでした。通信を確認して「状態を更新」を押してください。表示中の結果は最後に取得できた内容です。');
   }finally{
@@ -41,20 +52,26 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
  },[load]);
  const current=rows.find(row=>row.id===selected)??rows[0];
  async function start(event:React.FormEvent){
-  event.preventDefault();if(starting.current||startUncertain)return;
-  starting.current=true;setBusy(true);setError('');let submitted=false;
+  event.preventDefault();if(starting.current||startUncertain||pendingStart.current)return;
+  starting.current=true;setBusy(true);setError('');setStartNotice('利用枠と分析の受付状況を確認しています…');let submitted=false;
   try{
    const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
    if(!Number.isFinite(quote.estimatedYen)||quote.estimatedYen<0)throw Error('分析に必要な設定を確認できませんでした。時間をおいてお試しください。');
    if(quote.estimatedYen>3000)throw Error('推定費用が3,000円を超えるため、この分析は開始できません。');
    if(quote.canStart===false)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
    key.current=crypto.randomUUID();submitted=true;
+   setStartNotice('分析の開始を登録しています…');
    const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
+   if(typeof result?.id!=='string'||!result.id.trim())throw Error('START_RESPONSE_INVALID');
    setSelected(result.id);
-   setRows(previous=>previous.some(row=>row.id===result.id)?previous:[{id:result.id,url:quote.url,status:'queued',createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null},...previous]);
-   await load(true);
+   const existing=rows.find(row=>row.id===result.id);
+   const acknowledged=existing??{id:result.id,url:quote.url,status:'queued' as const,createdAt:new Date().toISOString(),ceilingYen:quote.ceilingYen,actualYen:null,costUsd:null,error:null,report:null};
+   pendingStart.current=acknowledged;setAwaitingHistory(true);setRows(previous=>previous.some(row=>row.id===result.id)?previous:[acknowledged,...previous]);
+   setStartNotice(existing?'登録済みの分析を下に表示しました。進み具合を確認できます。':'分析を受け付けました。下の履歴に新しい分析を表示しています。');
    requestAnimationFrame(()=>history.current?.scrollIntoView({behavior:'smooth',block:'start'}));
+   await load(true);
   }catch(e){
+   setStartNotice('');
    if(submitted){
     setStartUncertain(true);
     setError('開始の受付を確認できませんでした。新しく分析を始めず、「状態を更新」で履歴を確認してください。履歴に見つからない場合は管理者へお伝えください。');
@@ -80,13 +97,15 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={10} maxLength={1500} required disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="案件の目的、届けたい人、商品・体験の特徴などを文章で入力してください。"/>
      <p className="form-hint">今回のアイススケート案件の要件を入力済みです。別の案件では、この文章を変更してください。</p>
      <p className="analysis-scope-note">取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。重複と投稿者本人を除き、公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
-     <button className="btn primary" disabled={!enabled||busy||startUncertain||!url.trim()||brief.trim().length<10}>{busy?'分析を受け付けています…':'この案件で分析する'}<ArrowRight size={18}/></button>
+     <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<10}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
    </section>}
+   {startNotice&&<p className="analysis-start-notice" aria-live="polite">{startNotice}</p>}
    {error&&<p className="error" role="alert">{error}</p>}
    <section ref={history} id="analysis-history" className="panel live-card analysis-history" aria-label="分析の履歴と結果">
     <div className="analysis-section-heading">{!historyOnly&&<span className="analysis-step-number"><History size={20}/></span>}<div><h2>{historyOnly?'結果レポート':'分析の履歴と結果'}</h2>{!historyOnly&&<p>処理の進み具合や、保存済みの結果を確認できます。</p>}</div><button className="btn analysis-refresh" onClick={()=>void load(true)} disabled={loading}><RefreshCw size={16}/>状態を更新</button></div>
+    {awaitingHistory&&<p className="analysis-start-notice">開始の受付は完了しています。最新の履歴を確認中です。開始ボタンをもう一度押す必要はありません。</p>}
     {historyError&&<p className="error" role="alert">{historyError}</p>}
     {loading?<p className="analysis-empty">分析の履歴を読み込み中…</p>:!rows.length?!historyError&&<div className="analysis-empty"><span><Users size={30}/></span><h3>最初の投稿を分析してみましょう</h3><p>投稿URLを登録すると、分析の進み具合と結果がここに表示されます。</p>{historyOnly&&<a href="/analyze" className="btn primary">投稿を分析する<ArrowRight size={16}/></a>}</div>:<>
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>

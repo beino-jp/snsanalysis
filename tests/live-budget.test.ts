@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import { query,db } from '../src/server/db';
 import { liveLimits,reserveLive,settleLive,ownedLive,canReserveLive,expandedBudgetReady } from '../src/server/live/budget';
 import { paidOnce } from '../src/server/live/pipeline';
+import {liveView} from '../src/server/live/view';
 function config(){
   for(const [k,v] of Object.entries({LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'300',DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',APIFY_TOKEN:'test',OPENAI_API_KEY:'test',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
 }
@@ -29,6 +30,34 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live budget and durable inte
     else await query('DELETE FROM live_budget_months WHERE period=$1',[period]);
   });
   const request=(tag:string)=>({url:`https://www.instagram.com/p/TEST_${tag}/`,requestKey:randomUUID(),confirmed:true as const});
+  it('admits one fresh analysis after a finished billing-pending result without releasing its old reservation',async()=>{
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','15000');
+    const input={...request('BILLING_PENDING'),scopeMode:'available_likes' as const},previous=await reserveLive(owner,input);
+    const report={source:'server-analysis',scopeMode:'available_likes',analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:1.3};
+    await query("UPDATE live_analyses SET status='manual_check_required',report=$2 WHERE id=$1",[previous.id,JSON.stringify(report)]);
+    expect(liveView((await ownedLive(owner,previous.id))[0]).status).toBe('completed');
+    const before=(await query('SELECT * FROM live_analyses WHERE id=$1',[previous.id]))[0];
+    const next=await Promise.all(Array.from({length:4},()=>reserveLive(owner,{...input,requestKey:randomUUID()})));
+    expect(next.filter(r=>r.created)).toHaveLength(1);expect(new Set(next.map(r=>r.id)).size).toBe(1);expect(next[0].id).not.toBe(previous.id);
+    expect((await query('SELECT * FROM live_analyses WHERE id=$1',[previous.id]))[0]).toEqual(before);
+    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0]).toEqual({spent_yen:0,reserved_yen:6000});
+    expect(await reserveLive(owner,input)).toEqual({id:previous.id,created:false});
+  });
+  it('still enforces the monthly cap against a finished result whose billing reservation is retained',async()=>{
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','3000');
+    const input={...request('BILLING_CAP'),scopeMode:'available_likes' as const},previous=await reserveLive(owner,input);
+    await query("UPDATE live_analyses SET status='manual_check_required',report=$2 WHERE id=$1",[previous.id,JSON.stringify({source:'server-analysis',analysisFinished:true,billingPending:true})]);
+    await expect(reserveLive(owner,{...input,requestKey:randomUUID()})).rejects.toThrow('MONTHLY_BUDGET_LIMIT');
+    expect((await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0]).toEqual({spent_yen:0,reserved_yen:3000});
+    expect(await ownedLive(owner)).toHaveLength(1);
+  });
+  it.each([null,{source:'server-analysis',analysisFinished:false,billingPending:true},{source:'server-analysis',analysisFinished:true},{source:'server-analysis',analysisFinished:'true',billingPending:true}])('never replaces an unfinished or unverified manual-check analysis: %j',async report=>{
+    vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','6000');
+    const input={...request('MANUAL_CHECK'),scopeMode:'available_likes' as const},previous=await reserveLive(owner,input);
+    await query("UPDATE live_analyses SET status='manual_check_required',report=$2 WHERE id=$1",[previous.id,report===null?null:JSON.stringify(report)]);
+    expect(await reserveLive(owner,{...input,requestKey:randomUUID()})).toEqual({id:previous.id,created:false});
+    expect((await query('SELECT reserved_yen FROM live_budget_months WHERE period=$1',[period]))[0].reserved_yen).toBe(3000);
+  });
   it('preserves the legacy 600 yen cap to admit the next reservation while keeping prior spend and the per-run cap',async()=>{
     const deployed=JSON.parse(readFileSync('wrangler.json','utf8'));
     vi.stubEnv('LIVE_MONTHLY_API_BUDGET_YEN','600');
