@@ -103,6 +103,54 @@ test('an uncertain start offers only history reconciliation and never automatica
  await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
  await page.getByRole('button',{name:'状態を更新'}).click();expect(starts).toBe(1);
 });
+test('a confirmed new start stays selected while history still returns the old completed analysis',async({page})=>{
+ const old=customerViewFixture('2026-11-27T10:00:00Z'),id='confirmed-new-fixture';let starts=0,visible=false;
+ const pending={...old,id,status:'queued',report:null,createdAt:'2026-12-01T01:00:00Z'};
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:old.url,scopeMode:'available_likes',estimatedYen:227,ceilingYen:3000,canStart:true}});
+  if(route.request().method()==='POST'){starts++;return route.fulfill({json:{id}});}
+  return route.fulfill({json:visible?[pending,old]:[old]});
+ });
+ await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
+ await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await expect(page.getByLabel('表示する分析')).toHaveValue(id,{timeout:2000});
+ await expect(page.getByRole('status')).toHaveText('準備中');
+ await expect(page.getByRole('button',{name:'受付済み・履歴を確認中'})).toBeDisabled();
+ await expect(page.getByText('開始の受付は完了しています。最新の履歴を確認中です。開始ボタンをもう一度押す必要はありません。')).toBeVisible();
+ await page.getByRole('button',{name:'状態を更新'}).click();await expect(page.getByLabel('表示する分析')).toHaveValue(id);
+ expect(starts).toBe(1);
+ visible=true;await page.getByRole('button',{name:'状態を更新'}).click();await expect(page.getByRole('status')).toHaveText('準備中');
+});
+test('a stalled start times out visibly without retrying the POST or presenting an unconfirmed queued result',async({page})=>{
+ await page.clock.install();let starts=0,release=()=>{};
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ const old=customerViewFixture('2026-11-27T10:00:00Z');
+ await page.route('**/api/live-analyses**',async route=>{
+  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:old.url,scopeMode:'available_likes',estimatedYen:227,ceilingYen:3000,canStart:true}});
+  if(route.request().method()==='POST'){starts++;await gate;return route.abort().catch(()=>{});}
+  return route.fulfill({json:[old]});
+ });
+ await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
+ await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await expect.poll(()=>starts).toBe(1);await page.clock.fastForward(31000);
+ await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
+ await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
+ await expect(page.getByRole('status')).toHaveText('分析完了');
+ await page.getByRole('button',{name:'状態を更新'}).click();expect(starts).toBe(1);release();
+});
+test('an invalid start acknowledgement requires reconciliation and never fabricates a new result',async({page})=>{
+ let starts=0;const old=customerViewFixture('2026-11-27T10:00:00Z');
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:old.url,estimatedYen:227,ceilingYen:3000,canStart:true}});
+  if(route.request().method()==='POST'){starts++;return route.fulfill({json:{}});}
+  return route.fulfill({json:[old]});
+ });
+ await page.goto('/analyze');await expect(page.getByRole('status')).toHaveText('分析完了');
+ await page.getByLabel('Instagramの公開投稿URL').fill(old.url);await page.getByRole('button',{name:'この案件で分析する'}).click();
+ await expect(page.locator('main').getByRole('alert')).toContainText('開始の受付を確認できませんでした');
+ await expect(page.getByLabel('表示する分析')).toHaveValue(old.id);expect(starts).toBe(1);
+ await expect(page.getByRole('button',{name:'この案件で分析する'})).toBeDisabled();
+});
 test('engagement cohorts and interest groups use distinct people and reset when a different report is selected',async({page})=>{
  const {liveView}=await import('../../src/server/live/view');
  const unknown={value:'不明',confidence:0,reason:'fixture-only',evidence:[]};
