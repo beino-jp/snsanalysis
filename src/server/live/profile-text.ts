@@ -24,7 +24,20 @@ function shareText(texts:string[],budget:number){
   for(const i of pending){if(used>=budget)break;const next=publicText(texts[i],retained[i].length+Math.min(allowance,budget-used));used+=next.length-retained[i].length;retained[i]=next;if(next.length===texts[i].length)pending.delete(i);}
   if(!used)break;budget-=used;
  }
- return retained.map((text,i)=>completeExcerpt(texts[i],text.length));
+ const excerpts=retained.map((text,i)=>completeExcerpt(texts[i],text.length));
+ // Reuse space left by sentence-safe clipping. A set of long first sentences
+ // must retain those that fit, rather than dropping every caption at once.
+ let free=retained.reduce((n,text,i)=>n+text.length-excerpts[i].length,0)+budget;
+ const ends=texts.map(text=>[...new Set([...text.matchAll(/[。\n!！?？;；]|\.(?=\s|$)/gu)].map(m=>m.index!+m[0].length).concat(text.length))].sort((a,b)=>a-b));
+ while(free>0){
+  let used=0;
+  for(const i of texts.map((_,i)=>i).sort((a,b)=>excerpts[a].length-excerpts[b].length)){
+   const end=ends[i].find(end=>end>excerpts[i].length);
+   if(end!==undefined&&end-excerpts[i].length<=free){const extra=end-excerpts[i].length;excerpts[i]=texts[i].slice(0,end);free-=extra;used+=extra;}
+  }
+  if(!used)break;
+ }
+ return excerpts;
 }
 export function profileInputs(items:any[],_expanded:boolean):PublicProfileInput[]{
  return items.map(p=>{

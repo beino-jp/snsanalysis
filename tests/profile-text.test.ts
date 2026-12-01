@@ -25,6 +25,20 @@ it('does not manufacture a positive self-description by cutting off its negative
  const [p]=profileInputs([{username:'fixture',biography:'紹介。'.repeat(495)+'私は30代ではありません',latestPosts:Array.from({length:20},()=>({caption:'私は30代ではありません。'+'長い紹介'.repeat(200)}))}],true);
  expect(p.biography.endsWith('私は30代')).toBe(false);expect(p.latestPosts.every(post=>!post.caption.endsWith('私は30代'))).toBe(true);
 });
+it('uses spare sentence-clipping space instead of losing every long caption',()=>{
+ const [p]=profileInputs([{username:'fixture',biography:'自己紹介',latestPosts:Array.from({length:20},()=>({caption:'旅行の話'.repeat(60)+'。'}))}],true);
+ expect(p.latestPosts.length).toBeGreaterThanOrEqual(5);expect(p.latestPosts.length).toBeLessThan(20);
+ expect(p.latestPosts.every(post=>post.caption==='旅行の話'.repeat(60)+'。')).toBe(true);
+ expect(p.biography.length+p.latestPosts.reduce((n,post)=>n+post.caption.length,0)).toBeLessThanOrEqual(1500);
+});
+it('keeps mixed-length sentence redistribution within the shared budget and original text',()=>{
+ for(let i=0;i<128;i++){
+  const original=Array.from({length:1+i%20},(_,j)=>({caption:`公開${j}：`+'旅行📷。'.repeat(1+(i+j*7)%100)}));
+  const [p]=profileInputs([{username:'fixture',fullName:'PRIVATE_NAME｜30代女性',biography:'紹介。'.repeat(i%200),latestPosts:original}],true);
+  expect((p.selfDescription?.length??0)+p.biography.length+p.latestPosts.reduce((n,post)=>n+post.caption.length,0)).toBeLessThanOrEqual(1500);
+  for(const post of p.latestPosts)expect(original.some(source=>source.caption.startsWith(post.caption))).toBe(true);
+ }
+});
 it('records disjoint source availability counts, never treating all private profiles as textless',()=>{
  const profiles=profileInputs([{username:'open',biography:'旅行',latestPosts:[{caption:'旅行へ'}]},{username:'empty'},{username:'locked',private:true,biography:'公開自己紹介',latestPosts:[{caption:'PRIVATE_POST'}]},{username:'locked_empty',private:true},{username:'missing',unavailable:true}],true);
  const coverage=textCoverage({names:['open','empty','locked','locked_empty','missing','not_returned'],profileInputs:profiles});
