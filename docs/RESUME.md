@@ -832,3 +832,9 @@ PR#31 https://github.com/beino-jp/snsanalysis/pull/31 を最終head ad74234eabc4
 既存entryがLiveAnalysisWorkflowのpipeline、mock分析、retentionを静的importし、o200k_baseの辞書を含む依存を読み込み時に初期化していた。各処理を実行時のdynamic importへ移し、Wranglerのminify=true/keep_names=trueを明示して設定ガードで固定する。Workflowのexport名、ステップ名、予約/paid intent、復旧範囲、入力上限、モデル/トークン計算、300000ms設定は維持する。実際の取得・AI・再開はこの作業から起動しない。
 
 同じ端末のwrangler check startupで、修正前active686.3ms、遅延importだけ522.3ms、遅延import+圧縮281.5msを観測。bundleは21685.79→14918.85KiB。これはローカルの参考計測で、Cloudflare側の起動時間や配置成功の保証ではない。最終Build成功を別途確認する。テストはminifyしたworkerd内で未使用のheavy moduleを初期化しないこと、実行したWorkflow/retentionだけを一度初期化することと既存の処理順を確認する。
+
+### PR#32 配置成功、一般向け費用非表示も反映済み
+
+PR#32 https://github.com/beino-jp/snsanalysis/pull/32 を最終head86d7588c2a40797e25fe87b9f160f03017b74332でCI2件成功後に統合。PostgreSQL込み71ファイル/384テスト、起動/設定/Workflowの対象14テスト、最終Cloudflareビルド（型検査含む）成功。minify=true/keep_names=trueの実fixture Workerで関連4ファイル35ブラウザケースを全件再検証し、一般ユーザーの費用非表示/管理者の費用確認/再開UI/PC・375px/認証の既存動作を確認。最終buildの追加起動計測はactive436.3msで、ローカル測定の揺れがあるため最良値281.5msだけを保証値にしない。
+
+統合main50e5c1876da9abda6d7ab3e7c35322d8f98ab74fと最終headのtree一致、Workers Builds成功を確認（Build9ad8ea78-1d3e-4fbc-b964-636a48c19df3、Version e6242f7c-be45-4f33-ac44-f196fad4a578）。10021で止まっていたPR#31の一般向け費用非表示もこの版に含まれ、テスト環境へ反映された。こちらから実サービスの分析/再開/取得/AI/予約操作は行っていない。本人が再開した分析の実進捗/完走は別途本人の画面で確認が必要で、この配置成功と混同しない。ローカルWorkerとDBは停止済み。金額を確認する場合は保護された管理者画面を使い、ユーザー向け画面/APIに戻さない。
