@@ -214,6 +214,7 @@ for(const [width,blocked]of [[1440,false],[375,false],[375,true]] as const)test(
  try{
   await db.query('INSERT INTO live_budget_months(period,spent_yen,reserved_yen) VALUES($1,20,3000) ON CONFLICT(period) DO UPDATE SET spent_yen=20,reserved_yen=3000',[source.row.period]);
   await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,checkpoint,created_at) VALUES($1,$2,$3,$4,$5,3000,'manual_check_required',$6,$7)",[id,'admin-fixture@example.test',randomUUID(),source.row.url,source.row.period,JSON.stringify(source.row.checkpoint),new Date(Date.now()+1000)]);
+  await db.query("INSERT INTO live_operations(analysis_id,key,state) VALUES($1,'acquire','started')",[id]);
   const before=(await db.query('SELECT status,checkpoint FROM live_analyses WHERE id=$1',[id])).rows[0];
   await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
   await page.setViewportSize({width,height:1000});let starts=0;
