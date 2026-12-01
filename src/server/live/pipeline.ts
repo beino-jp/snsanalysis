@@ -50,20 +50,21 @@ export async function runLiveStage(id:string,stage:LiveStage){
   const durableProfiles=expanded&&state.executionVersion===2;
   const profileBatch=typeof stage==='string'&&stage.startsWith('profile-batch-')?Number(stage.slice(14)):null;
   if((typeof stage==='string'&&profileStage(stage)&&!durableProfiles)||(stage==='profiles'&&durableProfiles)||(profileBatch!==null&&(!profileStage(String(stage))||profileBatch>=profileBatchCount(state.names?.length??0))))throw Error('PROFILE_PROTOCOL_INVALID');
-  const inputTokens=state.profileContinuation?RECOVERY_AI_INPUT_TOKENS:EXPANDED_AI_INPUT_TOKENS;
+  const profileRecovery=state.profileContinuation??state.profileQuotaRecovery;
+  const inputTokens=profileRecovery?RECOVERY_AI_INPUT_TOKENS:EXPANDED_AI_INPUT_TOKENS;
   if(stage==='finish'){
     if(durableProfiles&&state.profileJournal?.status!=='completed')throw Error('PROFILE_PHASE_INCOMPLETE');
     const people=state.audience?.people??[];
     if(people.length!==(state.names??[]).length)throw Error('ANALYSIS_INCOMPLETE');
     const report=(isEngagementScope(state.scopeMode)?parseEngagementReport:parseValidationReport)({...state,status:'completed'},row.url);
     const profileCosts=[...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].reduce((n:number,r:any)=>n+r.costUsd,0);
-    const cost=report.costUsd+profileCosts+(state.aiCostUsd??0)+(state.profileContinuation?.priorKnownCostUsd??0);
+    const cost=report.costUsd+profileCosts+(state.aiCostUsd??0)+(profileRecovery?.priorKnownCostUsd??0);
     const aiQuality={retried:(state.aiRetries??[]).length,incomplete:(state.aiIssues??[]).length,refused:(state.aiIssues??[]).filter((i:any)=>i.reason==='refused').length};
     const finishedReport={...report,profileCoverage:profileCoverage(state),aiQuality,...state.campaign?.criteria?{campaignAssessment:state.campaign}:{},...state.aiUsage?{aiUsage:state.aiUsage}:{},source:'server-analysis',totalCostUsd:cost};
-    if(state.profileContinuation?.unconfirmedCostCeilingUsd>0){
-      const ceiling=state.profileContinuation.unconfirmedCostCeilingUsd;
+    if(profileRecovery?.unconfirmedCostCeilingUsd>0){
+      const ceiling=profileRecovery.unconfirmedCostCeilingUsd;
       if(!Number.isFinite(ceiling)||ceiling<0||Math.ceil((cost+ceiling)*300)>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');
-      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
+      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,profileQuotaRecovery:state.profileQuotaRecovery,previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
       return;
     }
     await settleLive(id,cost,finishedReport);
@@ -72,8 +73,9 @@ export async function runLiveStage(id:string,stage:LiveStage){
   if(typeof stage==='number'&&(!Number.isInteger(stage)||stage<0||stage>=(expanded?MAX_AVAILABLE_PEOPLE:MAX_ENGAGEMENT_PEOPLE)))throw Error('INVALID_ANALYSIS_INDEX');
   const restoring=profileBatch!==null&&state.profileRepair?.batch===profileBatch;
   const retrying=profileBatch!==null&&state.profileFormatRecovery?.batch===profileBatch;
+  const quotaRetry=profileBatch!==null&&state.profileQuotaRecovery?.batch===profileBatch;
   const resumingAi=typeof stage==='number'&&state.aiContinuation?.index===stage;
-  await paidOnce(id,resumingAi?`ai-resume-${stage}`:retrying?`profile-retry-${profileBatch}`:restoring?`profile-readback-${profileBatch}`:String(stage),async()=>{
+  await paidOnce(id,quotaRetry?`profile-quota-${profileBatch}`:resumingAi?`ai-resume-${stage}`:retrying?`profile-retry-${profileBatch}`:restoring?`profile-readback-${profileBatch}`:String(stage),async()=>{
     const client=liveApifyClient(process.env.APIFY_TOKEN!);
     const persistProfiles=async(items:any[])=>{
       const previous=state.profileInputs;
@@ -81,7 +83,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
       try{await persist();}catch(error){state.profileInputs=previous;throw error;}
     };
     const preflightProfileBatch=async(names:string[])=>{
-      if(state.profileContinuation){
+      if(profileRecovery){
         for(const username of names){const prompt=personPrompt(state,username);if(prompt.texts.length&&promptTokenCeiling(prompt.formatted)>inputTokens)throw Error('AI_INPUT_LIMIT');}
         state.profilePreflightPeople+=names.length;
       }
@@ -140,7 +142,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
       await query("UPDATE live_analyses SET status='profiles' WHERE id=$1",[id]);await persist();
     } else if(stage==='profile-finish'){
       if(state.profileJournal?.runs?.length!==profileBatchCount(state.names?.length??0)||state.profileJournal.runs.some((r:any)=>r.status!=='verified'||r.cleanup!=='deleted'||!Number.isFinite(r.costUsd)))throw Error('PROFILE_PHASE_INCOMPLETE');
-      if(state.profileContinuation&&state.profilePreflightPeople!==state.names.length)throw Error('PROFILE_PHASE_INCOMPLETE');
+      if(profileRecovery&&state.profilePreflightPeople!==state.names.length)throw Error('PROFILE_PHASE_INCOMPLETE');
       state.profileJournal.status='completed';await persist();
     } else if(stage==='profiles'||profileBatch!==null){
       await query("UPDATE live_analyses SET status='profiles' WHERE id=$1",[id]);
@@ -170,7 +172,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
       });
       if(profileBatch!==null){
         await preflightProfileBatch(batches[0]);
-        if(retrying)await query("UPDATE live_operations SET state='completed' WHERE analysis_id=$1 AND key=$2 AND state='started'",[id,stage]);
+        if(retrying||quotaRetry)await query("UPDATE live_operations SET state='completed' WHERE analysis_id=$1 AND key=$2 AND state='started'",[id,stage]);
       }
     } else {
       if(durableProfiles&&state.profileJournal?.status!=='completed')throw Error('PROFILE_PHASE_INCOMPLETE');

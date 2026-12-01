@@ -34,7 +34,7 @@ export async function recordLiveFailure(id:string,stage:string,error:unknown){
 }
 
 export async function recordWorkflowFailure(id:string,error:unknown){
- const reason=error instanceof WorkflowStepFailure?error.reason:workflowReason(error),step=error instanceof WorkflowStepFailure&&/^live-(?:audience|remaining)-\d{1,4}$/.test(error.step)?error.step:'workflow';
+ const reason=error instanceof WorkflowStepFailure?error.reason:workflowReason(error),step=error instanceof WorkflowStepFailure&&/^live-(?:(?:audience|remaining|quota-audience)-\d{1,4}|quota-profile-batch-(?:[0-9]|[1-4][0-9]|50)|quota-profile-finish|quota-finish)$/.test(error.step)?error.step:'workflow';
  const diagnostic={stage:'workflow',reason,step,recordedAt:new Date().toISOString()};
  console.error(JSON.stringify({event:'LIVE_WORKFLOW_FAILED',reason,step}));
  await query("UPDATE live_analyses SET checkpoint=jsonb_set(checkpoint,'{workflowFailure}',$2::jsonb) WHERE id=$1",[id,JSON.stringify(diagnostic)]);

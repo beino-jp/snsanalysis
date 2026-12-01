@@ -2,13 +2,13 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloud
 import { withDatabaseUrl } from '../src/server/db';
 import { runLiveStage, stopLive,liveCheckpoint } from '../src/server/live/pipeline';
 import {reportLiveFailure,recordLiveFailure,recordWorkflowFailure} from '../src/server/live/failure';
-import {orchestrateLive,orchestrateRemaining,cachedExecutionMode} from '../src/server/live/orchestrate';
+import {orchestrateLive,orchestrateRemaining,orchestrateProfiles,cachedExecutionMode} from '../src/server/live/orchestrate';
 import type {LiveStage} from '../src/server/live/profile-plan';
 import {durableStep} from '../src/server/live/workflow-failure';
-import {liveAudienceCount,remainingRange} from '../src/server/live/workflow-count';
+import {liveAudienceCount,remainingRange,profileQuotaRange} from '../src/server/live/workflow-count';
 interface Env {HYPERDRIVE:{connectionString:string}}
-export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string;mode?:'remaining';startIndex?:number}>{
-  async run(event:WorkflowEvent<{id:string;mode?:'remaining';startIndex?:number}>,step:WorkflowStep){
+export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string;mode?:'remaining'|'profiles';startIndex?:number;startBatch?:number}>{
+  async run(event:WorkflowEvent<{id:string;mode?:'remaining'|'profiles';startIndex?:number;startBatch?:number}>,step:WorkflowStep){
     const id=event.payload.id;
     if(!/^[0-9a-f-]{36}$/.test(id))throw Error('INVALID_JOB_ID');
     const db=<T>(fn:()=>Promise<T>)=>withDatabaseUrl(this.env.HYPERDRIVE.connectionString,fn);
@@ -20,6 +20,10 @@ export class LiveAnalysisWorkflow extends WorkflowEntrypoint<Env,{id:string;mode
       if(event.payload.mode==='remaining'){
         const range=await durableStep(step,'live-remaining-range',{retries:{limit:0,delay:'1 second'},timeout:'1 minute'},()=>db(async()=>remainingRange(await liveCheckpoint(id),event.payload.startIndex!)));
         return await orchestrateRemaining(step,run,range);
+      }
+      if(event.payload.mode==='profiles'){
+        const range=await durableStep(step,'live-profile-quota-range',{retries:{limit:0,delay:'1 second'},timeout:'1 minute'},()=>db(async()=>profileQuotaRange(await liveCheckpoint(id),event.payload.startBatch!)));
+        return await orchestrateProfiles(step,run,range);
       }
       const v2=await cachedExecutionMode(step,()=>db(async()=> (await liveCheckpoint(id)).checkpoint?.executionVersion===2));
       return await orchestrateLive(step,v2,run,async()=>liveAudienceCount(await db(()=>liveCheckpoint(id)) as {status:string;checkpoint?:{scopeMode?:unknown;names?:unknown}}));

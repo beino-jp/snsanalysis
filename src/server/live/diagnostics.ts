@@ -4,6 +4,7 @@ import {failureSnapshot} from './failure';
 import {query} from '../db';
 import {liveLimits} from './budget';
 import {recoverablePreflight} from './recovery-state';
+import {profileQuotaCandidate} from './profile-quota-resume';
 const list=(value:unknown):any[]=>Array.isArray(value)?value:[];
 const state=(value:unknown)=>['queued','acquiring','profiles','analyzing','completed','manual_check_required','budget_stopped'].includes(String(value))?String(value):'unknown';
 const count=(value:unknown,max=1020)=>Number.isInteger(value)&&Number(value)>=0&&Number(value)<=max?Number(value):null;
@@ -17,7 +18,7 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
  const analysisFinished=row.report?.source==='server-analysis'&&row.report.analysisFinished===true&&row.report.billingPending===true;
  const runs=list(checkpoint.runs),profiles=list(checkpoint.profileJournal?.runs);
  return {
-  continuation:continuationPreview(row,operations),analysisFinished,billingPending:analysisFinished,
+  continuation:continuationPreview(row,operations),profileQuota:profileQuotaCandidate(row,operations)?{savedProfiles:list(checkpoint.profileInputs).filter(p=>!p.unavailable).length}:null,analysisFinished,billingPending:analysisFinished,
   id:row.id,status:state(row.status),createdAt:row.created_at,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,
   acquireState:['created','ready','completed','manual_check_required'].includes(checkpoint.status)?checkpoint.status:'unknown',
   acquisitionRecords:runs.length,acquisitionRunIds:runs.filter(run=>typeof run?.runId==='string'&&run.runId.length>0).length,
@@ -31,7 +32,7 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
   aiResponse:checkpoint.pendingResponse?{finishReason:['stop','length','content_filter'].includes(checkpoint.pendingResponse.finishReason)?checkpoint.pendingResponse.finishReason:'unknown',costAccounted:typeof checkpoint.pendingResponse.costAccounted==='boolean'?checkpoint.pendingResponse.costAccounted:null,refused:typeof checkpoint.pendingResponse.refused==='boolean'?checkpoint.pendingResponse.refused:null,outputLimit:count(checkpoint.pendingResponse.outputLimit,3200)}:null,
   canRecover:recoverablePreflight(row,operations),
   recoveryState:['requested','confirmed','unknown'].includes(checkpoint.recovery?.dispatch)?checkpoint.recovery.dispatch:null,
-  operations:operations.filter(op=>/^ai-(?:resume|retry)-\d{1,4}$/.test(op.key)&&Number(op.key.split('-')[2])<1020||/^profile-(?:readback|retry)-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
+  operations:operations.filter(op=>/^ai-(?:resume|retry)-\d{1,4}$/.test(op.key)&&Number(op.key.split('-')[2])<1020||/^profile-(?:quota|readback|retry)-(?:[0-9]|[1-4][0-9]|50)$/.test(op.key)||profileStage(op.key)||['acquire','profiles','preflight-before-recovery'].includes(op.key)||(/^\d{1,4}$/.test(op.key)&&Number(op.key)<1020)).map(op=>({stage:op.key,state:['started','completed'].includes(op.state)?op.state:'unknown'})),
  };
 }
 export async function latestLiveDiagnostic(owner:string){
