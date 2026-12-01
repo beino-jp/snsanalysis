@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {Heart,MessageCircle,Compass,Target,ArrowDown} from 'lucide-react';
 import type {LiveView} from '../server/live/view';
+import {campaignFitScore} from '../domain/campaign-score';
 type Report=NonNullable<LiveView['report']>;
 type Campaign=NonNullable<Report['campaign']>;
 const number=(value:number)=>value.toLocaleString('ja-JP');
@@ -40,9 +41,18 @@ function AcquisitionScope({report}:{report:Report}){
 
 function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:number}){
  const evaluated=campaign?.basis==='ai',matched=campaign?.matchedPeople??0,unknown=campaign?.unknownPeople??total;
+ const fit=campaign?.analyzedPeople===total?campaignFitScore(campaign):null,score=fit?.score??null;
+ const fitLabel=score===null?'採点できる情報が不足しています':score>=80?'確認できた情報では、案件との適合度が高い':score>=50?'確認できた情報では、一部の条件に適合しています':'確認できた情報では、案件との適合度が低い';
  const title=!evaluated?'この結果には案件別の評価がありません':matched>0?`案件条件との接点を${number(matched)}人に確認しました`:unknown===total?'案件との接点を判断する材料が不足しています':'今回確認できた範囲では、案件との接点は見つかりませんでした';
  return <section className={`live-pr-outcome ${evaluated&&matched>0?'has-matches':''}`} aria-label="今回のPRで確認できたこと">
   <div className="live-result-heading"><h3><Target size={20}/>今回のPRで確認できたこと</h3><span className="live-outcome-badge">{evaluated?'案件要件に沿った分析':'案件別評価は未実施'}</span></div>
+  {evaluated&&<section className="live-fit-summary" aria-label="案件適合スコア">
+   <div className="live-fit-points"><h4>案件適合スコア</h4><p><strong>{score===null?'—':score}</strong><span> / 100点</span></p><span className="live-fit-status">{score===null?'採点保留':fit?.reference?'参考スコア':'確認情報に基づく評価'}</span></div>
+   <div className="live-fit-explanation"><strong>{fitLabel}</strong><p>{fit?.reference&&score!==null?'判断材料が限られるため、この点数だけでPRの良し悪しは決められません。':'不明は採点から除外しています。来場・購買の成果を示す点数ではありません。'}{score===100&&' 100点でも、調べた全員が案件に合うという意味ではありません。'}</p>
+    <div className="live-fit-coverage"><span>情報の充足度 <strong>{fit?`${fit.coverage.toFixed(1)}%`:'—'}</strong></span>{fit&&<progress max="100" value={fit.coverage} aria-label="案件条件を判断できた割合"/>}<small>{fit?`${number(total)}人 × ${fit.totalCriteria}条件のうち、判断できたのは${number(fit.determined)} / ${number(fit.possible)}項目`:'採点に必要な条件別データを確認できません。'}</small></div>
+    {fit&&<p className="form-hint">採点できた条件：{fit.scoredCriteria} / {fit.totalCriteria}。{fit.scoredCriteria<fit.totalCriteria?'未採点の条件があるため、案件全体の適合は未確定です。':'各条件を同じ重みで評価しています。'}</p>}
+   </div>
+  </section>}
   <h4>{title}</h4>
   {evaluated?<p>{matched>0?<><strong>{number(total)}人中 {number(matched)}人</strong> に、案件条件のいずれかに合う公開記述がありました。</>:<>反応した人の公開情報から、案件条件に合う記述を確認できませんでした。関心がないことや、PRの失敗を意味するものではありません。</>}</p>:<p>{campaign&&matched>0?<>保存済みの関心では<strong>{number(matched)}人</strong>に案件との接点がありますが、案件条件ごとのAI判定は行っていません。</>:<>案件条件ごとのAI判定がありません。以下で、反応した人の属性や普段の関心を確認できます。</>}</p>}
   {evaluated&&<div className="live-outcome-evidence"><span>案件との接点あり <strong>{number(matched)}人</strong><small>対象{number(total)}人の{ratio(matched,total)}</small></span><span>すべての条件が判断できない <strong>{number(unknown)}人</strong><small>情報不足を不関心と扱いません</small></span></div>}
@@ -50,9 +60,11 @@ function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:num
   {campaign&&<>
    {evaluated?<div className="live-outcome-criteria" aria-label="案件条件別の反応">{campaign.criteria.map(c=><section key={c.id}>
     <h4>{c.label}</h4><p>{c.requirement}</p><div><span>接点を確認</span><strong>{number(c.matched)}<small>人</small></strong></div>
+    <p className="live-criterion-score">条件の適合度 <strong>{fit?.criteria.find(s=>s.id===c.id)?.score??'—'}</strong> / 100点<small>判断できた{number(c.matched+c.notMatched)}人で計算。不明は除外</small></p>
     <small>対象{number(total)}人の{ratio(c.matched,total)} ・ 判断できない{number(c.unknown)}人</small>
    </section>)}</div>:null}
    <details className="live-campaign-detail"><summary>{evaluated?'条件ごとの判定・案件の要件を見る':'保存済み情報と案件の要件を見る'}</summary>
+    {evaluated&&<div className="live-score-method"><h4>スコアの計算方法</h4><p>各条件の点数 ＝ 接点あり ÷（接点あり ＋ 条件と異なる）× 100。採点できた条件の点数を同じ重みで平均し、最後に四捨五入します。全員が不明の条件は採点せず、条件数を明記します。</p><p>情報の充足度 ＝ 判断できた条件別の項目数 ÷（対象人数 × 条件数）。不明を不適合として減点せず、情報量として別に表示します。充足度50%未満・未採点の条件あり・判断できた人が30人未満のいずれかの場合は「参考スコア」です。これは表示上の目安で、統計的な信頼度ではありません。</p><p>独自の指標です。選択中の分析対象についての評価であり、反応した人全体や売上への換算はしません。</p></div>}
     <div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>案件の条件</th><th>接点あり</th><th>条件と異なる</th><th>判断できない</th></tr></thead><tbody>{campaign.criteria.map(c=><tr key={c.id}><th scope="row">{c.label}<small>{c.requirement}</small></th><td>{number(c.matched)}人</td><td>{number(c.notMatched)}人</td><td>{number(c.unknown)}人</td></tr>)}</tbody></table></div>
     <p className="form-hint">各条件は選択中の{number(total)}人を分母にしています。同じ人が複数の条件に合う場合があります。「接点あり」の合計人数では重複を除いています。</p>
     <h4>分析する案件の要件</h4><p className="live-brief-text">{campaign.brief}</p>
@@ -77,6 +89,7 @@ export default function LiveResults({report}:{report:Report}){
  return <section className="live-results" aria-label="分析結果">
   <div className="live-result-heading"><h3>分析結果</h3></div>
   <p className="live-result-context" aria-label="分析対象の範囲">{report.engagement?<>投稿のいいね <strong>{number(report.displayedLikes)}件</strong> のうち、今回調べたのは <strong>{number(report.engagement.identifiedLikers)}人</strong>。コメントした <strong>{number(report.engagement.commentPeople)}人</strong> と合わせ、重複を除いた <strong>{number(report.analyzedPeople)}人</strong> の結果です。</>:<>投稿のコメント{number(report.displayedComments)}件のうち{number(report.commentRecords)}件を取得し、{number(report.analyzedPeople)}人を確認した結果です。いいねした人の一覧は未取得です。</>}</p>
+  {report.engagement&&report.engagement.identifiedLikers<(report.engagement.likerLimit??20)&&report.displayedLikes>report.engagement.identifiedLikers&&<p className="live-acquisition-note" aria-label="取得上限と実際の人数">いいねの取得上限は{number(report.engagement.likerLimit??20)}人、今回の分析対象は{number(report.engagement.identifiedLikers)}人です。上限人数の取得を保証するものではありません。取得した一覧は{number(report.engagement.likerRecords)}件で、ユーザー名を確認できない記録は{number(report.engagement.unidentifiedLikers)}件です。重複と投稿者本人も対象から除いています。</p>}
   {report.engagement&&report.cohorts&&<div className="live-cohort-selection"><span>反応の種類</span><div className="live-audience-filters" role="group" aria-label="分析する反応の種類">
    {([['all','全員',report.analyzedPeople],['likes','いいねした人',report.cohorts.likes.analyzedPeople],['comments','コメントした人',report.cohorts.comments.analyzedPeople]] as const).map(([key,label,count])=><button type="button" key={key} aria-pressed={scope===key} onClick={()=>setSelection(key)}>{label}<span>{number(count)}人</span></button>)}
   </div></div>}

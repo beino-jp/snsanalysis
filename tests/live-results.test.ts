@@ -52,10 +52,24 @@ it('initially shows interests and demographics of the 41 matched people, while k
 it('never turns an all-unknown campaign, a zero-match result or an empty cohort into a negative score',()=>{
  const source=prOutcomeFixture().report!;
  for(const total of [0,1009]){
-  const report={...source,analyzedPeople:total,campaign:{...source.campaign!,matchedPeople:0,unknownPeople:total}};
+  const report={...source,analyzedPeople:total,campaign:{...source.campaign!,analyzedPeople:total,matchedPeople:0,unknownPeople:total,criteria:source.campaign!.criteria.map(c=>({...c,matched:0,notMatched:0,unknown:total}))}};
   const html=renderToStaticMarkup(createElement(LiveResults,{report}));
-  expect(html).toContain('案件との接点を判断する材料が不足');expect(html).toContain('PRの失敗を意味するものではありません');expect(html).not.toMatch(/NaN|Infinity|0点|100点/);
+  expect(html).toContain('案件との接点を判断する材料が不足');expect(html).toContain('PRの失敗を意味するものではありません');expect(html).not.toMatch(/NaN|Infinity/);expect(html).toContain('<strong>—</strong><span> / 100点</span>');
  }
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,campaign:{...source.campaign!,matchedPeople:0,unknownPeople:500}}}));
  expect(html).toContain('今回確認できた範囲では、案件との接点は見つかりません');expect(html).toContain('不関心と扱いません');
+});
+it('places a known-only score beside sparse evidence coverage and discloses its method',()=>{
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:prOutcomeFixture().report!}));
+ expect(html).toContain('案件適合スコア');expect(html).toContain('<strong>100</strong><span> / 100点</span>');
+ expect(html).toContain('参考スコア');expect(html).toContain('情報の充足度 <strong>0.8%</strong>');
+ expect(html).toContain('1,009人 × 3条件');expect(html).toContain('25 / 3,027項目');
+ expect(html).toContain('同じ重みで平均');expect(html).toContain('統計的な信頼度ではありません');
+ expect(html.indexOf('案件適合スコア')).toBeLessThan(html.indexOf('案件条件との接点を19人'));
+ expect(html).not.toContain('PR成功');
+});
+it('explains a bounded collection separately from the post count without inventing a provider failure',()=>{
+ const source=prOutcomeFixture().report!;
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,engagement:{...source.engagement!,identifiedLikers:397,likerRecords:400,unidentifiedLikers:2}}}));
+ expect(html).toContain('いいねの取得上限は1,000人、今回の分析対象は397人');expect(html).toContain('取得した一覧は400件');expect(html).toContain('ユーザー名を確認できない記録は2件');expect(html).not.toContain('利用枠超過');
 });
