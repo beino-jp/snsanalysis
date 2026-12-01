@@ -21,7 +21,7 @@ for(const viewport of [{width:375,height:812},{width:1440,height:1000}])test(`UR
   // All paid-facing API calls are intercepted. No real provider is contacted by this test.
   await page.route('**/api/live-analyses**',async route=>{
     const r=route.request();
-    if(r.url().endsWith('/quote'))return route.fulfill({json:{scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});
+    if(r.url().endsWith('/quote'))return route.fulfill({json:{scopeMode:'available_likes',url:'https://www.instagram.com/p/FIXTURE_ONLY/',canStart:true,scope:'投稿1件・コメント最大20件・プロフィール最大20人',note:'根拠がなければ不明です。'}});
     if(r.method()==='POST'){expect(r.postDataJSON().scopeMode).toBe('available_likes');starts++;started=true;return route.fulfill({json:{id:'fixture-analysis'}});}
     return route.fulfill({json:started?[{id:'fixture-analysis',url:'https://www.instagram.com/p/FIXTURE_ONLY/',status:'completed',estimatedYen:227,estimateLimitYen:3000,ceilingYen:300,actualYen:11,costUsd:0.0352,error:null,createdAt:'2026-11-27T10:00:00Z',report:{displayedLikes:100,displayedComments:50,commentRecords:3,uniqueCommenters:3,analyzedPeople:2,gender:{'不明':2},age:{'不明':2},interestPeople:1,interests:[{label:'旅行',count:1}],privatePeople:1,insufficientPeople:0}}]:[]});
   });
@@ -61,7 +61,7 @@ test('insufficient monthly capacity is shown before execution and never sends a 
 test('an estimate above 3000 yen never sends a start request and requirements stay editable',async({page,context,baseURL})=>{
  await fixtureSession(context,baseURL);let starts=0;
  await page.route('**/api/live-analyses**',route=>{
-  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:'https://www.instagram.com/p/FIXTURE_ONLY/',estimatedYen:3001,estimateLimitYen:3000,ceilingYen:300,canStart:true}});
+  if(route.request().url().endsWith('/quote'))return route.fulfill({status:400,json:{error:'現在の条件では分析を開始できません。管理者へお問い合わせください。'}});
   if(route.request().method()==='POST'){starts++;return route.abort();}
   return route.fulfill({json:[]});
  });
@@ -69,7 +69,8 @@ test('an estimate above 3000 yen never sends a start request and requirements st
  await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');
  await page.getByLabel('広告案件の要件').fill('旅行商品の告知。旅行に関心のある人へ届いているかを確認したい。');
  await page.getByRole('button',{name:'この案件で分析する'}).click();
- await expect(page.locator('main').getByRole('alert')).toContainText('推定費用が3,000円を超える');
+ await expect(page.locator('main').getByRole('alert')).toContainText('現在の条件では分析を開始できません');
+ expect(await page.locator('main').innerText()).not.toMatch(/円|USD|費用|予算|料金/);
  expect(starts).toBe(0);await expect(page.getByLabel('広告案件の要件')).toBeEditable();
  await expect(page.getByRole('checkbox')).toHaveCount(0);
 });

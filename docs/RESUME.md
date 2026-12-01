@@ -802,3 +802,19 @@ main4c096a6a4cf8757107baa75391a2c84c30c5c931のtree一致、verifyとWorkers Bui
 本人の画面でPR#29のパネルと保存済み19人の案内が表示されている一方、「Apifyの利用枠と実行履歴を確認」後に共通エラーが出て、再読み込みでも解消しないと確認。パネルの未配置やボタン不存在とは異なる。旧routeは認証/設定/DB/Workflow/ApifyのSDK例外をすべて同じ文面へ変換し、ログも残していなかったため、実際に失敗した箇所はこの画面から特定不能。課金未反映、APIトークンの権限、Workflow照会のどれかを原因と断定しない。
 
 照合の各段階を固定識別子で包み、HTTP状態・既知のDB/設定エラーだけを確認コードとログへ出す。外部エラー本文/URL/トークン/入力/ユーザー名は出さない。読み取り拒否、認証期限切れ、Workflow照会、履歴不確定を区別し、リロードを繰り返す共通案内を廃止する。読み取り失敗で有料開始をせず、元の判定条件/予算/intent/保存データを変更しない。実環境の新しい確認コードをまだ得ておらず、実際の再開障害を解消したとは言わない。
+
+### PR#30 配置と実環境の失敗箇所を確認
+
+PR#30 https://github.com/beino-jp/snsanalysis/pull/30 をhead107ff82901df088fe5b81d06a7c5fe97920e5264でCI2件成功後に統合。PostgreSQL込み69ファイル/378テスト、最終対象30テスト、workerd/ChromiumのPC/375px/読み取り拒否3ケース、Cloudflareビルドと明示config dry-run成功。最初のbuildは新規テストのunknown型で失敗し修正後に成功。最初のブラウザ実行は環境フラグ未指定でskipしたものを成功扱いせず、明示フラグで全3件を実行した。Wranglerのホーム配下ログ作成失敗はXDG_CONFIG_HOMEを/tmpへ指定して解消した。ローカルWorkerとDBは停止済み。
+
+main dfc5fdf986aae0eb180bed6c3ab564e60d819360のtree一致、verify/Workers Builds成功を確認（Build e1e8da29-2e5d-4e7b-8b18-71df714dbdaa）。未認証admin GETは307でログインへ移動。実サービスの読み取り/有料再開は本人の画面から必要。
+
+配置後、本人が照合を押し「ACCOUNT:HTTP_403」を共有した。確定した失敗箇所はApify GET /v2/users/me（private user data）の拒否で、limits/実行履歴の確認前に止まっている。課金の反映待ちやWorkflow照会失敗とは扱わない。403だけでは権限制限の具体設定や別アカウントかは未確定。本人へ https://console.apify.com/settings/integrations のアプリ用トークンの「Limit token permissions」がオンか確認依頼中。値そのものを送らせない。APIトークンのスコープとActor実行時のFull/Restrictedモードは別設定なので混同しない。公式情報：https://docs.apify.com/integrations/api と https://docs.apify.com/api/v2/users-me-get 。本人の設定を確認する前に無条件のFull access化やトークン交換を案内しない。
+
+再開は引き続き未実行。無料枠超過時の元の408人/19有効プロフィール/20保存枠/3,000円予約を維持する。今回の診断で追加のプロフィール取得やAIが始まったとは言わない。
+
+## 2026-12-01 本人が分析の再開を報告、一般向けの費用非表示を確認
+
+本人画面でトークンのLimit token permissionsがオンと確認した後、権限制限OFFはアカウント全体へ権限が広がること、料金上限とは別であることを説明。本人のBilling→Limits画面では月間platform usage上限19 USD、使用0.61 USD、前払い残18.39 USD、上限到達で停止の案内を確認した。上限額を変更せず、アプリ専用トークンだけを対象とする案内の後、本人が「対応した今分析ちゅ」と報告。これは本人の再開報告で、こちらから実DBの進行/完走を確認した証拠ではない。追加の再開・取得・AIをこちらから起動しない。
+
+本人が一般ユーザーに金額等を表示しない仕様か確認を依頼。通常の開始/結果画面には費用カードがないが、開始前APIにestimatedYen/ceilingYen/monthlyApiBudgetYen、履歴APIにactualYen/costUsd/ceilingYen、見積もり拒否時の文言に3,000円、停止理由に費用確認が残っていた。単に満たしているとは答えず、一般向け応答から財務項目と内部停止理由を除き、金額なしの受付可否/管理者問い合わせに揃える。サーバー側の1回3,000円/月15,000円、予約・精算・個別課金cap・再開条件は変更しない。管理者専用/admin/live-statusと保護された再開APIでは従来どおり費用を確認できる。

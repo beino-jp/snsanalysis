@@ -54,10 +54,12 @@ test('client sees only owned aggregates and cannot open admin data or recovery',
  const response=await context.request.get('/api/live-analyses');expect(response.ok()).toBe(true);
  const rows=await response.json();expect(rows).toHaveLength(1);expect(rows[0].id).toBe(ids[0]);
  expect(JSON.stringify(rows)).not.toMatch(/PRIVATE_FIXTURE|fixture_private_identifier|CLIENT_FIXTURE_1/);
+ expect(JSON.stringify(rows)).not.toMatch(/"[^"\n]*(?:cost|yen|budget|ceiling|price)[^"\n]*":/i);
+ expect(await page.locator('main').innerText()).not.toMatch(/円|USD|費用|予算|料金/);
  const spoofed=await context.request.get(`/api/live-analyses?owner_email=${peer}&id=${ids[1]}`);
  expect((await spoofed.json()).map((row:{id:string})=>row.id)).toEqual([ids[0]]);
  for(const path of ['/api/validation-reports','/api/jobs','/api/campaigns'])expect((await context.request.get(path)).ok()).toBe(false);
- for(const endpoint of ['recover','continue']){const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/${endpoint}`,{headers:{origin:'https://test.example.test'},data:{review:'0'.repeat(64)}});expect(recovery.ok()).toBe(false);}
+ for(const endpoint of ['recover','continue','quota-resume']){const recovery=await context.request.post(`/api/live-analyses/${ids[1]}/${endpoint}`,{headers:{origin:'https://test.example.test'},data:endpoint==='quota-resume'?{action:'preview'}:{review:'0'.repeat(64)}});expect(recovery.ok()).toBe(false);}
  await expect(page.getByRole('link',{name:'録画用デモ'})).toHaveCount(0);
  for(const path of ['/analyze/demo','/admin/mock']){await page.goto(path);await expect(page).toHaveURL(/\/analyze$/);}
  await page.goto('/admin/live-status');await expect(page).toHaveURL(/\/login$/);
@@ -73,6 +75,18 @@ test('expired sessions and foreign origins are rejected before creating an analy
  try{expect((await db.query('SELECT id FROM live_analyses WHERE request_key=$1',[requestKey])).rows).toEqual([]);}finally{await db.end();}
 });
 
+test('a client stop shows administrator guidance without financial amounts or internal billing details',async({page,context,baseURL})=>{
+ const id=randomUUID(),db=database();await db.connect();
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,actual_yen,cost_usd,error,created_at) VALUES($1,$2,$3,$4,$5,300,'budget_stopped',301,1.003,$6,$7)",[id,owner,randomUUID(),'https://www.instagram.com/p/STOP_FIXTURE_ONLY/',period,'PRIVATE_BILLING 300円 USD 費用確認',new Date(Date.now()+1000)]);
+  await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  await page.goto('/analyze/history');await expect(page.getByRole('status')).toHaveText('管理者の確認が必要');await expect(page.locator('main').getByRole('alert')).toContainText('管理者へお問い合わせください');
+  expect(await page.locator('main').innerText()).not.toMatch(/円|USD|費用|予算|料金|PRIVATE_BILLING/);
+  const rows=await(await context.request.get('/api/live-analyses')).json();expect(JSON.stringify(rows)).not.toMatch(/"[^"\n]*(?:cost|yen|budget|ceiling|price)[^"\n]*":|PRIVATE_BILLING/i);
+  const stored=(await db.query('SELECT actual_yen,cost_usd,error FROM live_analyses WHERE id=$1',[id])).rows[0];expect(stored.actual_yen).toBe(301);expect(Number(stored.cost_usd)).toBe(1.003);expect(stored.error).toBe('PRIVATE_BILLING 300円 USD 費用確認');
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});
+
 test('expanded quote checks the migrated database and budget without creating a reservation or starting a provider',async({context,baseURL})=>{
  await context.addCookies([{name:'reach-session',value:cookie(owner),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
  const db=database();await db.connect();
@@ -80,7 +94,7 @@ test('expanded quote checks the migrated database and budget without creating a 
   const before=(await db.query('SELECT period,spent_yen,reserved_yen FROM live_budget_months ORDER BY period')).rows;
   const response=await context.request.post('/api/live-analyses/quote',{headers:{origin:'https://test.example.test'},data:{url:'https://www.instagram.com/p/CLIENT_FIXTURE_QUOTE/',campaignBrief:ICE_CAMPAIGN_BRIEF}});
   expect(response.ok()).toBe(true);const quote=await response.json();
-  expect(quote).toMatchObject({scopeMode:'available_likes',estimatedYen:2989,ceilingYen:3000,monthlyApiBudgetYen:15000,canStart:true});
+  expect(quote).toMatchObject({scopeMode:'available_likes',canStart:true});expect(JSON.stringify(quote)).not.toMatch(/"[^"\n]*(?:cost|yen|budget|ceiling|price)[^"\n]*":/i);
   expect((await db.query('SELECT period,spent_yen,reserved_yen FROM live_budget_months ORDER BY period')).rows).toEqual(before);
   expect((await db.query('SELECT id FROM live_analyses WHERE url=$1',['https://www.instagram.com/p/CLIENT_FIXTURE_QUOTE/'])).rows).toEqual([]);
  }finally{await db.end();}
@@ -147,7 +161,7 @@ test('verified results remain visible to the owner while an unknown earlier fee 
   await page.goto('/analyze/history');await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('分析完了');await expect(page.getByRole('heading',{name:'性別・年代',exact:true})).toBeVisible();
   await expect(page.getByText(/AIの有効な応答を確認できなかった1人/)).not.toBeVisible();await page.getByText('調査範囲・情報の充足度を確認する',{exact:true}).click();await expect(page.getByText(/AIの有効な応答を確認できなかった1人/)).toBeVisible();
-  const response=await context.request.get('/api/live-analyses');const row=(await response.json()).find((row:any)=>row.id===id);expect(row.status).toBe('completed');expect(row.actualYen).toBeNull();expect(JSON.stringify(row)).not.toMatch(/PRIVATE_PENDING_PERSON|unconfirmedCostCeiling|knownCostUsd/);
+  const response=await context.request.get('/api/live-analyses');const row=(await response.json()).find((row:any)=>row.id===id);expect(row.status).toBe('completed');expect(row).not.toHaveProperty('actualYen');expect(JSON.stringify(row)).not.toMatch(/PRIVATE_PENDING_PERSON|unconfirmedCostCeiling|knownCostUsd/);
   await page.reload();await expect(page.getByRole('region',{name:'分析結果'})).toBeVisible();
   expect((await db.query('SELECT status,actual_yen,cost_usd,report FROM live_analyses WHERE id=$1',[id])).rows).toEqual(before);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}

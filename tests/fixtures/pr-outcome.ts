@@ -10,5 +10,5 @@ export function prOutcomeFixture():LiveView{
  const all=aggregate(1009,19,[8,14,3]),likes=aggregate(1000,18,[8,13,3]),comments={...aggregate(20,2,[1,2,0]),analyzedPeople:15,gender:{不明:15},age:{不明:15},interestPeople:5,privatePeople:7,insufficientPeople:2,interests:[{label:'旅行',count:5}],interestGroups:[{label:'旅行・お出かけ',count:5,interests:[{label:'旅行',count:5}]}]};
  comments.campaign={...comments.campaign!,analyzedPeople:15,unknownPeople:13,criteria:comments.campaign!.criteria.map(c=>({...c,unknown:15-c.matched}))};
  const report:LiveReportView={...all,scopeMode:'available_likes',displayedLikes:6400,displayedComments:90,commentRecords:15,uniqueCommenters:15,profileCoverage:{requested:1009,received:960,unavailable:49},ai:{provider:'openai',model:'gpt-4.1-mini',calls:400},engagement:{likerLimit:1000,likerRecords:1000,identifiedLikers:1000,unidentifiedLikers:0,commentPeople:15,bothPeople:6,likersStatus:'received'},cohorts:{likes,comments}};
- return {id:'pr-outcome-fixture',url:'https://www.instagram.com/p/FIXTURE_ONLY/',status:'completed',ceilingYen:3000,actualYen:null,costUsd:null,error:null,createdAt:'2026-11-30T10:00:00Z',report};
+ return {id:'pr-outcome-fixture',url:'https://www.instagram.com/p/FIXTURE_ONLY/',status:'completed',error:null,createdAt:'2026-11-30T10:00:00Z',report};
 }

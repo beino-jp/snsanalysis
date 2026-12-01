@@ -16,7 +16,7 @@ export async function POST(req:NextRequest){
     if(r.created)await dispatchLive(r.id);
     return NextResponse.json({id:r.id});
   }catch(e){
-    const message=e instanceof Error&&e.message==='MONTHLY_BUDGET_LIMIT'?'今月の分析費用枠が不足しています。実行中の分析の完了を待つか、管理者にお問い合わせください。':'開始を確認できませんでした。履歴を確認し、同じ分析を繰り返し登録しないでください。';
+    const message=e instanceof Error&&e.message==='MONTHLY_BUDGET_LIMIT'?'現在は新しい分析を受け付けられません。実行中の分析の完了を待つか、管理者にお問い合わせください。':'開始を確認できませんでした。履歴を確認し、同じ分析を繰り返し登録しないでください。';
     return NextResponse.json({error:message},{status:400});
   }
 }

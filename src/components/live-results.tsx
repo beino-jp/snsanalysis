@@ -65,7 +65,7 @@ function InterestCard({group}:{group:NonNullable<Report['interestGroups']>[numbe
  return <section className="live-interest-group" aria-label={group.label}><div><h4>{group.label}</h4><strong>{number(group.count)}<small>人</small></strong></div><details><summary>具体的な関心を見る</summary><ul>{group.interests.map(({label,count})=><li key={label}><span>{label}</span><strong>{number(count)}人</strong></li>)}</ul></details></section>;
 }
 
-export default function LiveResults({report}:{report:Report;actualYen:number|null}){
+export default function LiveResults({report}:{report:Report}){
  const [selection,setSelection]=useState<'all'|'likes'|'comments'>('all');
  const [featureSelection,setFeatureSelection]=useState<'matched'|'all'>('matched');
  const scope=report.cohorts&&selection!=='all'?selection:'all';
