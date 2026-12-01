@@ -26,7 +26,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('real pipeline with fake exte
         await onItems('comments',[{ownerUsername:'POSTOWNER',text:'own comment'},{ownerUsername:'PublicPerson',text:'hello'},{ownerUsername:'PrivatePerson',text:'nice'}]);
         journal.runs.push({key:'comments',actor:step.actor,status:'verified',cleanup:'deleted',costUsd:0.01,summary:{commentRecords:3,uniqueCommenters:3}});
       }else{
-        await onItems('profiles',[{username:'publicperson',biography:'旅行が好きです',private:false,latestPosts:[]},{username:'privateperson',private:true,biography:'not used'}]);
+        await onItems('profiles',[{username:'publicperson',biography:'旅行が好きです',private:false,latestPosts:[]},{username:'privateperson',private:true,biography:'',latestPosts:[{caption:'not used'}]}]);
         journal.runs.push({key:'profiles',status:'verified',cleanup:'deleted',costUsd:0.02});
       }
       await save();

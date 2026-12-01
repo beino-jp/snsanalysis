@@ -1,7 +1,7 @@
 import {saveAnalysisProgress} from './analysis-progress';
 import {applySelfDescription} from '../../domain/self-description';
 import {personPrompt,formattedPrompt} from './person-prompt';
-import {profileInputs,publicText,profileCoverage} from './profile-text';
+import {profileInputs,publicText,profileCoverage,textCoverage} from './profile-text';
 import {readbackProfiles} from './profile-readback';
 import {personAi} from './person-ai';
 import {activeLikesRecoveryPlan} from './likes-recovery';
@@ -61,7 +61,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
     const profileCosts=[...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].reduce((n:number,r:any)=>n+r.costUsd,0);
     const cost=report.costUsd+profileCosts+(state.aiCostUsd??0)+(profileRecovery?.priorKnownCostUsd??0);
     const aiQuality={retried:(state.aiRetries??[]).length,incomplete:(state.aiIssues??[]).length,refused:(state.aiIssues??[]).filter((i:any)=>i.reason==='refused').length};
-    const finishedReport={...report,profileCoverage:profileCoverage(state),aiQuality,...state.campaign?.criteria?{campaignAssessment:state.campaign}:{},...state.aiUsage?{aiUsage:state.aiUsage}:{},source:'server-analysis',totalCostUsd:cost};
+    const finishedReport={...report,profileCoverage:profileCoverage(state),textCoverage:textCoverage(state),aiQuality,...state.campaign?.criteria?{campaignAssessment:state.campaign}:{},...state.aiUsage?{aiUsage:state.aiUsage}:{},source:'server-analysis',totalCostUsd:cost};
     if(profileRecovery?.unconfirmedCostCeilingUsd>0){
       const ceiling=profileRecovery.unconfirmedCostCeilingUsd;
       if(!Number.isFinite(ceiling)||ceiling<0||Math.ceil((cost+ceiling)*300)>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');

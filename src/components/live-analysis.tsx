@@ -111,7 +111,7 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
-     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report}/>}
+     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} url={current.url} createdAt={current.createdAt}/>}
     </>}
    </section>
    <p className="analysis-footer-note">公開されている本人の記述をもとに集計します。非公開の情報や、根拠のない属性は推測しません。</p>

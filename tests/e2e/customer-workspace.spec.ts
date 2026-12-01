@@ -237,7 +237,7 @@ for(const width of [1440,375])test(`campaign matches and general interests keep 
  await page.goto('/analyze/history');
  const result=page.getByRole('region',{name:'分析結果'}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'}),features=result.getByRole('region',{name:'選択した人の特徴'}),options=result.getByRole('group',{name:'特徴を見る人を選ぶ'});
  await expect(outcome).toContainText('1,009人中 41人');await expect(result.getByRole('heading',{name:'案件に接点がある41人の特徴'})).toBeVisible();
- await expect(result.getByLabel('対象人数の計算')).toContainText('いいね1,000人 ＋ コメント15人 − 重複6人 ＝ 全員1,009人');
+ await result.getByText('人数の数え方を見る',{exact:true}).click();await expect(result.getByLabel('対象人数の計算')).toBeVisible();await expect(result.getByLabel('対象人数の計算')).toContainText('いいね1,000人 ＋ コメント15人 − 重複6人 ＝ 全員1,009人');
  await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('41人中 24人');await expect(features).not.toContainText('1,009人中 164人');
  await expect(features.getByRole('region',{name:'性別',exact:true})).toContainText('不明 40人');
  await page.screenshot({path:`test-results/matched-features-${width}.png`,fullPage:true});
@@ -252,4 +252,29 @@ for(const width of [1440,375])test(`campaign matches and general interests keep 
  await page.getByRole('button',{name:'状態を更新'}).click();await expect(options).toHaveCount(0);await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('1,009人中 164人');
  await expect(result.getByRole('heading',{name:'参考：反応した人全体の特徴'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(mutations).toBe(0);
+});
+for(const width of [1440,375])test(`marketing report shows evidence, actions, public private-account bios and printable scope at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:1000});let mutations=0;
+ const row=matchedAudienceFixture();row.report!.textCoverage={version:1,total:1009,unavailable:59,private:400,privateWithText:250,publicWithText:450,publicWithoutText:100,withPosts:200,budgetLimited:40,audited:550};
+ await page.route('**/api/live-analyses**',route=>{if(route.request().method()!=='GET'){mutations++;return route.abort();}return route.fulfill({json:[row]});});
+ await page.goto('/analyze/history');const result=page.getByRole('region',{name:'分析結果'});
+ await expect(result.getByRole('heading',{name:'PRマーケティングレポート',exact:true})).toBeVisible();
+ await expect(result.getByRole('region',{name:'次の施策のヒント'})).toContainText('子育てとの接点');
+ await expect(result.getByRole('navigation',{name:'レポートの項目'}).getByRole('link')).toHaveCount(3);
+ await expect(result.getByRole('region',{name:'案件適合スコア'})).toContainText('総合評価は参考値');
+ await expect(result.getByRole('region',{name:'案件適合スコア'})).not.toContainText('案件との適合度が低い');
+ const info=result.getByRole('region',{name:'調査範囲と不明の内訳'});
+ await expect(info.locator('.report-input-breakdown')).toContainText('鍵アカウント・公開自己紹介等あり250人');
+ await expect(info.locator('.report-input-breakdown')).toContainText('鍵アカウント・公開本文なし150人');
+ await result.getByRole('button',{name:'コメントした人15人',exact:true}).click();await expect(result.locator('.report-metadata')).toContainText('コメントした人 15人');
+ await expect(info).toContainText('今回調べた1,009人全体');
+ await result.getByRole('button',{name:'全員1,009人',exact:true}).click();
+ await page.evaluate(()=>{(window as any).fixturePrintCalls=0;window.print=()=>{(window as any).fixturePrintCalls++;};});
+ await result.getByRole('button',{name:'印刷・PDF保存'}).click();expect(await page.evaluate(()=>(window as any).fixturePrintCalls)).toBe(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`test-results/marketing-report-${width}.png`,fullPage:true});
+ await page.emulateMedia({media:'print'});await expect(page.locator('.analysis-sidebar')).toBeHidden();await expect(result.getByRole('button',{name:'印刷・PDF保存',includeHidden:true})).toBeHidden();
+ await expect(result.locator('.report-metadata')).toContainText('全員（重複を除く） 1,009人');
+ await page.pdf({path:`test-results/marketing-report-${width}.pdf`,format:'A4',printBackground:true});
+ expect(mutations).toBe(0);
 });

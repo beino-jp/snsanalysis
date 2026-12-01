@@ -80,3 +80,10 @@ it('does not invent a matched-person population for legacy assessments or a zero
  const empty=matchedAudienceRow();for(const p of empty.report.campaignAssessment.people)for(const f of p.findings)f.status='unknown';
  expect(liveView(empty).report?.matchedAudience).toMatchObject({analyzedPeople:0,interestPeople:0,gender:{},age:{}});
 });
+it('exposes only validated aggregate source coverage and does not fabricate an audit for historical results',()=>{
+ const row=matchedAudienceRow(),coverage={version:1,total:1009,private:400,privateWithText:250,publicWithText:450,publicWithoutText:100,unavailable:59,withPosts:200,audited:550,budgetLimited:40,PRIVATE_FIELD:'PRIVATE_BODY'};
+ expect(liveView(row).report?.textCoverage).toBeUndefined();
+ const view=liveView({...row,report:{...row.report,textCoverage:coverage}});
+ expect(view.report?.textCoverage).toMatchObject({private:400,privateWithText:250,withPosts:200});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_FIELD|PRIVATE_BODY/);
+ for(const invalid of [{...coverage,total:10},{...coverage,privateWithText:401},{...coverage,withPosts:451},{...coverage,unavailable:60}])expect(liveView({...row,report:{...row.report,textCoverage:invalid}}).report?.textCoverage).toBeUndefined();
+});

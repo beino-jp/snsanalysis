@@ -6,17 +6,55 @@ export function publicText(value:unknown,limit:number){
  const cut=text.slice(0,limit);
  return /[\uD800-\uDBFF]$/.test(cut)?cut.slice(0,-1):cut;
 }
-type PublicProfileInput={username:string;unavailable?:boolean;private:boolean;selfDescription?:string;biography:string;latestPosts:{caption:string;publishedAt:string|null}[]};
+type InputAudit={version:1;availableCharacters:number;retainedCharacters:number;availablePosts:number;retainedPosts:number};
+type PublicProfileInput={username:string;unavailable?:boolean;private:boolean;selfDescription?:string;biography:string;latestPosts:{caption:string;publishedAt:string|null}[];inputAudit?:InputAudit};
+function completeExcerpt(text:string,limit:number){
+ if(text.length<=limit)return text;
+ const prefix=publicText(text,limit),boundaries=[...prefix.matchAll(/[。\n!！?？;；]|\.(?=\s|$)/gu)];
+ // A cut such as "私は30代" from "私は30代ではありません" is not evidence.
+ const last=boundaries.at(-1);return last?prefix.slice(0,last.index!+last[0].length):'';
+}
+// Share the existing 1,500-character allowance across the returned captions.
+// Previously the first three or four long captions consumed the whole allowance.
+// Keep contiguous original text (including negation), never an invented summary.
+function shareText(texts:string[],budget:number){
+ const retained=texts.map(()=>''),pending=new Set(texts.map((_,i)=>i));
+ while(pending.size&&budget>0){
+  const allowance=Math.max(1,Math.floor(budget/pending.size));let used=0;
+  for(const i of pending){if(used>=budget)break;const next=publicText(texts[i],retained[i].length+Math.min(allowance,budget-used));used+=next.length-retained[i].length;retained[i]=next;if(next.length===texts[i].length)pending.delete(i);}
+  if(!used)break;budget-=used;
+ }
+ return retained.map((text,i)=>completeExcerpt(texts[i],text.length));
+}
 export function profileInputs(items:any[],expanded:boolean):PublicProfileInput[]{
  return items.map(p=>{
   if(typeof p.username!=='string'||!/^[A-Za-z0-9_.]{1,30}$/.test(p.username)||(p.latestPosts!=null&&!Array.isArray(p.latestPosts)))throw Error('PROFILE_OUTPUT_INVALID');
   const privateAccount=!!(p.private||p.isPrivate);
-  let remaining=privateAccount?0:expanded?1500:Infinity;
-  const retain=(value:unknown,limit:number)=>{const text=publicText(value,Math.min(limit,remaining));remaining-=text.length;return text;};
   if(p.unavailable===true)return {username:p.username.toLowerCase(),unavailable:true,private:false,biography:'',latestPosts:[]};
-  const selfDescription=privateAccount?'':displaySelfDescription(p.fullName);remaining-=selfDescription.length;
-  return {username:p.username.toLowerCase(),private:privateAccount,...selfDescription?{selfDescription}:{},biography:retain(p.biography,1500),latestPosts:(p.latestPosts??[]).slice(0,20).map((post:any)=>({caption:retain(post?.caption,400),publishedAt:typeof post?.timestamp==='string'&&Number.isFinite(Date.parse(post.timestamp))?new Date(post.timestamp).toISOString():null})).filter((post:any)=>post.caption.length>0)};
+  const selfDescription=displaySelfDescription(p.fullName);
+  // A private account can still publish its bio/name. Never retain its posts.
+  const rawPosts=(privateAccount?[]:p.latestPosts??[]).slice(0,selfDescription?19:20).map((post:any)=>({caption:publicText(post?.caption,100000),publishedAt:typeof post?.timestamp==='string'&&Number.isFinite(Date.parse(post.timestamp))?new Date(post.timestamp).toISOString():null})).filter((post:any)=>post.caption.trim().length>0);
+  const posts=rawPosts.map((post:any)=>({...post,caption:completeExcerpt(post.caption,400)})).filter((post:any)=>post.caption.length>0);
+  const fullBio=publicText(p.biography,100000);
+  const biography=completeExcerpt(fullBio,expanded&&posts.length?Math.min(500,1500-selfDescription.length):1500-selfDescription.length);
+  const captions=expanded?shareText(posts.map((post:any)=>post.caption),1500-selfDescription.length-biography.length):posts.map((post:any)=>post.caption);
+  const latestPosts=posts.map((post:any,i:number)=>({...post,caption:captions[i]})).filter((post:any)=>post.caption.length>0);
+  const inputAudit:InputAudit={version:1,availableCharacters:selfDescription.length+fullBio.length+rawPosts.reduce((n:number,post:any)=>n+post.caption.length,0),retainedCharacters:selfDescription.length+biography.length+latestPosts.reduce((n:number,post:any)=>n+post.caption.length,0),availablePosts:rawPosts.length,retainedPosts:latestPosts.length};
+  return {username:p.username.toLowerCase(),private:privateAccount,...selfDescription?{selfDescription}:{},biography,latestPosts,inputAudit};
  });
+}
+export function textCoverage(state:any){
+ const names:string[]=state.names??[],inputs=new Map<string,any>((state.profileInputs??[]).map((p:any)=>[p.username,p]));
+ const result={version:1 as const,total:names.length,unavailable:0,private:0,privateWithText:0,publicWithText:0,publicWithoutText:0,withPosts:0,budgetLimited:0,audited:0};
+ for(const name of names){
+  const p=inputs.get(name);
+  if(!p||p.unavailable){result.unavailable++;continue;}
+  if(p.private){result.private++;if([p.biography,p.selfDescription].some(text=>typeof text==='string'&&text.trim()))result.privateWithText++;continue;}
+  if([p.biography,p.selfDescription,...(p.latestPosts??[]).map((post:any)=>post.caption)].some(text=>typeof text==='string'&&text.trim()))result.publicWithText++;else result.publicWithoutText++;
+  if(p.latestPosts?.length)result.withPosts++;
+  if(p.inputAudit?.version===1){result.audited++;if(p.inputAudit.availableCharacters>p.inputAudit.retainedCharacters)result.budgetLimited++;}
+ }
+ return result;
 }
 export function profileCoverage(state:any){
  const names:string[]=state.names??[],received=new Set((state.profileInputs??[]).filter((p:any)=>!p.unavailable).map((p:any)=>p.username));

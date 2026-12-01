@@ -15,19 +15,19 @@ export type AudiencePerson=z.infer<typeof audiencePerson>;
 const sensitiveInterest=/(?:政治|政党|選挙|宗教|信仰|人種|民族|性的指向|性自認|病歴|持病|疾患|診断|医療|健康)|\b(?:politic\w*|religio\w*|faith|racial\w*|ethnic\w*|sexual\w*|lgbtq?\w*|gay|lesbian|bisexual|transgender|health\w*|medical\w*|diagnos\w*|disease\w*|disorder\w*)\b/iu;
 export function restrictAudienceInterests(person:AudiencePerson):AudiencePerson{
  const interests=person.interests.filter(f=>f.value.normalize('NFKC').trim().toLowerCase()!=='race'&&!sensitiveInterest.test([f.value,f.reason,...f.evidence].join('\n').normalize('NFKC')));
- const description=person.status==='private'?'非公開アカウントのため判定対象外':person.status==='insufficient'?'判定材料がありません':interests.length?interests.map(f=>f.value).join('・')+'に関する公開記述あり':'関心分野を判断できる根拠が不足しています';
+ const description=person.status==='insufficient'?'判定材料がありません':interests.length?interests.map(f=>f.value).join('・')+'に関する公開記述あり':person.status==='private'?(person.gender.value==='不明'&&person.age.value==='不明'?'公開プロフィールに判定材料がありません':'鍵アカウントの公開プロフィールで確認できる情報に限定'):'関心分野を判断できる根拠が不足しています';
  return {...person,interests,description};
 }
 export function groundPerson(raw:unknown,username:string,texts:string[],privateAccount:boolean):AudiencePerson {
  const unknown={value:'不明',confidence:0,reason:'公開情報に明示的な根拠がありません',evidence:[]};
- if(privateAccount || !texts.some(t=>t.trim())) return audiencePerson.parse({username,status:privateAccount?'private':'insufficient',gender:unknown,age:unknown,interests:[],description:privateAccount?'非公開アカウントのため判定対象外':'判定材料がありません'});
+ if(!texts.some(t=>t.trim())) return audiencePerson.parse({username,status:privateAccount?'private':'insufficient',gender:unknown,age:unknown,interests:[],description:privateAccount?'公開プロフィールに判定材料がありません':'判定材料がありません'});
  const p=audiencePerson.parse(raw);
  if(p.username!==username) throw Error('対象ユーザーが一致しません');
  const valid=(f:z.infer<typeof finding>)=>f.confidence>=0.6 && f.evidence.length>0 && f.evidence.every(q=>texts.some(t=>t.includes(q)));
  p.gender=valid(p.gender)?p.gender:unknown as AudiencePerson['gender'];
  p.age=valid(p.age)?p.age:unknown as AudiencePerson['age'];
  p.interests=p.interests.filter(valid);
- p.status='analyzed';
+ p.status=privateAccount?'private':'analyzed';
  // Keep the description grounded in permitted findings, never arbitrary model prose.
  return restrictAudienceInterests(p);
 }

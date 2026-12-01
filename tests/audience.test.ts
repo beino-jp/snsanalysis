@@ -9,10 +9,15 @@ it('removes unsupported interests and descriptions and preserves exact evidence'
  expect(p.description).not.toContain('自由作文');
  expect(audienceCounts([p],'age')).toEqual({'30代':1});
 });
-it('never analyzes private or empty profiles and rejects a different identity',()=>{
+it('keeps private accounts with no public text unknown and rejects a different identity',()=>{
  expect(groundPerson({},'sample',[],true).status).toBe('private');
  expect(groundPerson({},'sample',[],false).status).toBe('insufficient');
  expect(()=>groundPerson(sample(),'another',['bio'],false)).toThrow();
+});
+it('grounds interests in a private account’s supplied public bio while retaining its private status',()=>{
+ const p=groundPerson(sample(),'sample',['30代です。犬と暮らす'],true);
+ expect(p.status).toBe('private');expect(p.age.value).toBe('30代');expect(p.interests.map(i=>i.value)).toEqual(['犬好き']);
+ expect(p.description).not.toContain('判定対象外');
 });
 it('excludes sensitive classifications despite exact evidence and retains supported hobbies',()=>{
  const text='politics 宗教 health ethnicity sexuality 犬と暮らす';

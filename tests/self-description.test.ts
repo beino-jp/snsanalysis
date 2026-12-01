@@ -30,11 +30,11 @@ it.each(['花子｜旅行好き','taro1998','ママ。娘8歳。息子20歳','�
 it('extracts only explicit notes from a display name and excludes private/unavailable profiles',()=>{
  expect(displaySelfDescription('PRIVATE_NAME｜３０代女性｜1998年生まれ')).toBe('３０代女性。1998年生まれ');
  expect(displaySelfDescription('PRIVATE_NAME｜女性向けサービス')).toBe('');
- const [profile]=profileInputs([{username:'fixture',fullName:'PRIVATE_NAME｜30代女性',biography:'趣味'.repeat(1000),latestPosts:[]}],true);
- expect(JSON.stringify(profile)).not.toContain('PRIVATE_NAME');expect(profile.selfDescription).toBe('30代女性');expect(profile.biography.length+profile.selfDescription!.length).toBe(1500);
- const prompt=personPrompt({scopeMode:'available_likes',profileInputs:[profile],startedAt:ref},'fixture');expect(prompt.sources.reduce((n,s)=>n+s.text.length,0)).toBe(1500);expect(prompt.formatted.messages[1].content).not.toContain('PRIVATE_NAME');
+ const [profile]=profileInputs([{username:'fixture',fullName:'PRIVATE_NAME｜30代女性',biography:'趣味。'.repeat(1000),latestPosts:[]}],true);
+ expect(JSON.stringify(profile)).not.toContain('PRIVATE_NAME');expect(profile.selfDescription).toBe('30代女性');expect(profile.biography.length+profile.selfDescription!.length).toBeLessThanOrEqual(1500);
+ const prompt=personPrompt({scopeMode:'available_likes',profileInputs:[profile],startedAt:ref},'fixture');expect(prompt.sources.reduce((n,s)=>n+s.text.length,0)).toBe(profile.biography.length+profile.selfDescription!.length);expect(prompt.formatted.messages[1].content).not.toContain('PRIVATE_NAME');
  expect(applySelfDescription(person,prompt.sources,ref)).toMatchObject({gender:{value:'女性'},age:{value:'30代'}});
- for(const flags of [{private:true},{unavailable:true}])expect(JSON.stringify(profileInputs([{username:'fixture',fullName:'PRIVATE_NAME｜30代女性',...flags}],true))).not.toContain('30代女性');
+ expect(JSON.stringify(profileInputs([{username:'fixture',fullName:'PRIVATE_NAME｜30代女性',unavailable:true}],true))).not.toContain('30代女性');
 });
 it('computes dated age at a fixed reference and does not force a birth-year decade boundary',()=>{
  expect(run('1998年生まれ').age.value).toBe('20代');expect(run('1996年生まれ').age.value).toBe('不明');
@@ -49,7 +49,7 @@ it('keeps contradictory self-descriptions unknown and does not change interests 
  expect(applySelfDescription({...person,status:'private'},[{text:'女性。25歳',publishedAt:null}],ref).status).toBe('private');
 });
 it('rejects model demographic guesses grounded only in a name or a family member',()=>{
- for(const text of ['PRIVATE_NAME','娘25歳','ママ','犬25歳','私は25歳の娘がいます','30代女性ではありません','私は25歳かもしれません']){
+ for(const text of ['PRIVATE_NAME','娘25歳','ママ','犬25歳','私は25歳の娘がいます','30代女性ではありません','私は25歳かもしれません','I am not 25 years old','私は25歳ですか','「私は25歳です」']){
   const guessed={...person,gender:{value:'女性' as const,confidence:1,reason:'model guess',evidence:[text]},age:{value:'20代' as const,confidence:1,reason:'model guess',evidence:[text]}};
   expect(applySelfDescription(guessed,[{text,field:'biography',publishedAt:null}],ref)).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
  }
@@ -60,6 +60,19 @@ it('keeps display-name notes within the existing source-index and input limits',
  expect(prompt.sources[0].field).toBe('biography');expect(prompt.sources[1].field).toBe('display-name');expect(prompt.privateAccount).toBe(false);
 });
 it('reserves the AI allowance for profiles whose only usable text is an explicit display-name note',()=>{
- const profile={username:'fixture',selfDescription:'30代女性',biography:'',latestPosts:[]};expect(hasProfileText(profile)).toBe(true);expect(hasProfileText({...profile,private:true})).toBe(false);
+ const profile={username:'fixture',selfDescription:'30代女性',biography:'',latestPosts:[]};expect(hasProfileText(profile)).toBe(true);expect(hasProfileText({...profile,private:true})).toBe(true);
  expect(aiRemainingEstimate({names:['fixture'],profileInputs:[profile],runs:[],aiCostUsd:0},0,1600,5000)).toBeGreaterThan(0);
+});
+it.each([['大阪在住の32歳女性です','女性','30代'],['私は32歳の会社員です','不明','30代'],['Age: 29','不明','20代'],["I'm a 29 year old female",'女性','20代'],['30代女性の会社員です','女性','30代']])('recognizes explicit self introductions without model guesses: %s',(text,gender,age)=>{
+ const result=run(text);expect(result.gender.value).toBe(gender);expect(result.age.value).toBe(age);
+});
+it('analyzes public profile text for a private account while excluding private captions at every boundary',()=>{
+ const [profile]=profileInputs([{username:'fixture',private:true,fullName:'PRIVATE_NAME｜30代女性',biography:'私は30代女性です。趣味は旅行です。',latestPosts:[{caption:'PRIVATE_POST 私は60歳です'}]}],true);
+ const prompt=personPrompt({scopeMode:'available_likes',profileInputs:[profile],startedAt:ref},'fixture');
+ expect(prompt.privateAccount).toBe(true);expect(prompt.texts).toContain(profile.biography);expect(JSON.stringify(prompt)).not.toMatch(/PRIVATE_NAME|PRIVATE_POST|60歳/);
+ const result=applySelfDescription({...person,status:'private'},prompt.sources,ref);expect(result).toMatchObject({status:'private',gender:{value:'女性'},age:{value:'30代'}});
+ expect(hasProfileText(profile)).toBe(true);expect(aiRemainingEstimate({names:['fixture'],profileInputs:[profile],runs:[],aiCostUsd:0},0,1600,5000)).toBeGreaterThan(0);
+ const privatePostsOnly={...profile,biography:'',selfDescription:undefined,latestPosts:[{caption:'PRIVATE_POST'}]};
+ expect(hasProfileText(privatePostsOnly)).toBe(false);expect(personPrompt({profileInputs:[privatePostsOnly]},'fixture').texts).toEqual([]);
+ expect(run('娘が大阪在住の32歳女性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
 });
