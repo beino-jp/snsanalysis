@@ -4,6 +4,7 @@ import {latestLiveDiagnostic} from '@/server/live/diagnostics';
 import LiveContinuation from '@/components/live-continuation';
 import LiveRecovery from '@/components/live-recovery';
 import LiveProfileQuotaRecovery from '@/components/live-profile-quota-recovery';
+import LiveLikesRecovery from '@/components/live-likes-recovery';
 export const dynamic='force-dynamic';
 export default async function LiveStatus(){
  let owner:string;
@@ -61,5 +62,6 @@ export default async function LiveStatus(){
   {record?.continuation&&<LiveContinuation id={record.id} plan={record.continuation}/>}
   {record?.canRecover&&<LiveRecovery id={record.id}/>}
   {record?.profileQuota&&<LiveProfileQuotaRecovery id={record.id} savedProfiles={record.profileQuota.savedProfiles}/>}
+  {record?.likesRecovery&&<LiveLikesRecovery id={record.id} plan={record.likesRecovery}/>}
  </main>;
 }

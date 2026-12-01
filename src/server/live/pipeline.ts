@@ -4,6 +4,7 @@ import {personPrompt,formattedPrompt} from './person-prompt';
 import {profileInputs,publicText,profileCoverage} from './profile-text';
 import {readbackProfiles} from './profile-readback';
 import {personAi} from './person-ai';
+import {activeLikesRecoveryPlan} from './likes-recovery';
 import {AI_RETRY_OUTPUT_TOKENS} from './ai-budget';
 import {PROFILE_BATCH_SIZE,RECOVERY_AI_INPUT_TOKENS,profileBatchCount,profileBatchCap,profileStage,type LiveStage} from './profile-plan';
 import { liveApifyClient } from './apify-client';
@@ -50,7 +51,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
   const durableProfiles=expanded&&state.executionVersion===2;
   const profileBatch=typeof stage==='string'&&stage.startsWith('profile-batch-')?Number(stage.slice(14)):null;
   if((typeof stage==='string'&&profileStage(stage)&&!durableProfiles)||(stage==='profiles'&&durableProfiles)||(profileBatch!==null&&(!profileStage(String(stage))||profileBatch>=profileBatchCount(state.names?.length??0))))throw Error('PROFILE_PROTOCOL_INVALID');
-  const profileRecovery=state.profileContinuation??state.profileQuotaRecovery;
+  const profileRecovery=state.profileContinuation??state.profileQuotaRecovery??state.acquisitionRecovery;
   const inputTokens=profileRecovery?RECOVERY_AI_INPUT_TOKENS:EXPANDED_AI_INPUT_TOKENS;
   if(stage==='finish'){
     if(durableProfiles&&state.profileJournal?.status!=='completed')throw Error('PROFILE_PHASE_INCOMPLETE');
@@ -64,7 +65,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
     if(profileRecovery?.unconfirmedCostCeilingUsd>0){
       const ceiling=profileRecovery.unconfirmedCostCeilingUsd;
       if(!Number.isFinite(ceiling)||ceiling<0||Math.ceil((cost+ceiling)*300)>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');
-      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,profileQuotaRecovery:state.profileQuotaRecovery,previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
+      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,profileQuotaRecovery:state.profileQuotaRecovery,acquisitionRecovery:state.acquisitionRecovery,...state.acquisitionRecovery?{runs:state.runs}:{},previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
       return;
     }
     await settleLive(id,cost,finishedReport);
@@ -106,7 +107,20 @@ export async function runLiveStage(id:string,stage:LiveStage){
       if(response.choices[0]?.finish_reason!=='stop'||response.choices[0]?.message.refusal)throw Error('AI_INCOMPLETE');
       return JSON.parse(state.pendingResponse.content??'{}');
     }
-    if(stage==='acquire'){
+    if(stage==='acquire-likes-retry'){
+      const operations=await query('SELECT key,state FROM live_operations WHERE analysis_id=$1 ORDER BY key',[id]);
+      activeLikesRecoveryPlan(row,operations);
+      const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0];
+      if(!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>liveLimits().monthly)throw Error('LIKES_RECOVERY_UNAVAILABLE');
+      await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
+      const plan=engagementPlan(row.url,true),likes=plan.steps.find(s=>s.key==='likes')!;
+      await executeProbe(client,{...plan,steps:[likes],maxChargeUsd:likes.cap},state,persist,async(key:string,items:any[])=>{
+        if(key!=='likes')throw Error('ACQUISITION_STEP_INVALID');
+        state.likers=items.map(item=>engagementIdentity(item.username,item.userId));
+        state.names=mergeEngagements(state.comments,state.likers,state.postOwner,state.postOwnerId,MAX_AVAILABLE_PEOPLE).names;
+        await persist();
+      });
+    } else if(stage==='acquire'){
       await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
       const engagement=isEngagementScope(state.scopeMode);
       Object.assign(state,{startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0,aiUsage:{provider:'openai',model:'gpt-4.1-mini',calls:0}});

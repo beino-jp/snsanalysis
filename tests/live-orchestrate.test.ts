@@ -1,6 +1,12 @@
 import {expect,it,vi} from 'vitest';
 import {orchestrateLive,cachedExecutionMode} from '../src/server/live/orchestrate';
 import {profileBatchCount,profileBatchCap} from '../src/server/live/profile-plan';
+it('uses one liker-only replacement stage and the existing bounded profile/AI sequence',async()=>{
+ const names:string[]=[],stages:any[]=[],step={async do<T>(name:string,options:any,fn:()=>Promise<T>){names.push(name);expect(options.retries.limit).toBe(0);return fn();}};
+ await orchestrateLive(step,true,async stage=>{stages.push(stage);},async()=>1020,'acquire-likes-retry');
+ expect(stages[0]).toBe('acquire-likes-retry');expect(stages).not.toContain('acquire');expect(names.filter(n=>n==='live-acquire-likes-retry')).toHaveLength(1);expect(names.length).toBeLessThan(1024);
+ expect(stages.filter(s=>typeof s==='number')).toHaveLength(1020);expect(stages.at(-1)).toBe('finish');
+});
 it('keeps 1009 people in small durable profile batches and independent paid AI intents within the Free Workflow step limit',async()=>{
  const names:string[]=[],outputs:any[]=[],stages:any[]=[];
  const step={async do<T>(name:string,_options:any,fn:()=>Promise<T>){names.push(name);const output=await fn();outputs.push(output);return output;}};

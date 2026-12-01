@@ -3,7 +3,7 @@ export const AI_RETRY_OUTPUT_TOKENS=3200;
 export function hasProfileText(profile:any){return !!profile&&!profile.private&&!profile.unavailable&&(typeof profile.biography==='string'&&profile.biography.length>0||typeof profile.selfDescription==='string'&&profile.selfDescription.length>0||Array.isArray(profile.latestPosts)&&profile.latestPosts.some((p:any)=>typeof p.caption==='string'&&p.caption.length>0));}
 export function retainedCostCeiling(state:any){
  const costs=[...(state.runs??[]),...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].map((r:any)=>r.costUsd);
- const recovery=state.profileContinuation??state.profileQuotaRecovery;
+ const recovery=state.profileContinuation??state.profileQuotaRecovery??state.acquisitionRecovery;
  costs.push(state.aiCostUsd,recovery?.priorKnownCostUsd??0,recovery?.unconfirmedCostCeilingUsd??0);
  if(costs.some((n:any)=>!Number.isFinite(n)||n<0))throw Error('COST_UNKNOWN');
  return costs.reduce((sum:number,n:number)=>sum+n,0);
