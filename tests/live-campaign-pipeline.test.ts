@@ -25,15 +25,16 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('campaign pipeline with fake 
    if(request.response_format.json_schema.name==='campaign_plan')return content(plan);
    const payload=JSON.parse(request.messages[1].content);
    expect(payload.sources).not.toEqual(expect.arrayContaining([expect.objectContaining({text:'PRIVATE_TEXT'})]));
-   return content({person:{username:'public_fixture',status:'analyzed',gender:unknown,age:unknown,description:'',interests:[{value:'アイススケート',confidence:0.8,reason:'本人記述',evidence:['アイススケートが好き']}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:'match',evidence:[{sourceIndex:mode==='preset'?0:1,quote:mode==='preset'?'アイススケートが好き':'旅行が好き'}]}))});
+   const quote=mode==='preset'?'アイススケートが好き':'旅行が好き',sourceIndex=payload.sources.findIndex((s:any)=>s.text.includes(quote));
+   return content({person:{username:payload.username,status:'analyzed',gender:unknown,age:unknown,description:'',interests:[{value:'アイススケート',confidence:0.8,reason:'本人記述',evidence:['アイススケートが好き']}]},findings:payload.criteria.map((c:any)=>({criterionId:c.id,status:sourceIndex>=0?'match':'unknown',evidence:sourceIndex>=0?[{sourceIndex,quote}]:[]}))});
   });
   calls.probe.mockImplementation(async(_client,plan,journal,save,onItems)=>{
    for(const step of plan.steps){
     const key=step.key;let items:any[],summary:any;
     if(key==='post'){items=[{ownerUsername:'owner_fixture',ownerId:'1'}];summary={postRecords:1,displayedLikes:100,displayedComments:10};}
     else if(key==='comments'){items=[{ownerUsername:'public_fixture',text:'fixture'}];summary={commentRecords:1,uniqueCommenters:1};}
-    else if(key==='likes'){items=[{username:'private_fixture',userId:'2'}];summary={likerRecords:1};}
-    else{items=[{username:'public_fixture',biography:'アイススケートが好き',latestPosts:[{caption:'旅行が好き',timestamp:'2026-01-01T00:00:00Z'}]},{username:'private_fixture',private:true,biography:'PRIVATE_TEXT'}];summary={};}
+    else if(key==='likes'){items=[{username:'private_fixture',userId:'2'},{username:'public_like',userId:'3'}];summary={likerRecords:2};}
+    else{items=[{username:'public_fixture',fullName:'PRIVATE_NAME｜30代女性',biography:'アイススケートが好き',latestPosts:[{caption:'旅行が好き',timestamp:'2026-01-01T00:00:00Z'}]},{username:'private_fixture',private:true,biography:'PRIVATE_TEXT'},{username:'public_like',fullName:'PRIVATE_LIKE_NAME｜40代男性',biography:''}];summary={};}
     await onItems(key,items);journal.runs.push({key,actor:step.actor,status:'verified',cleanup:'deleted',costUsd:0.001,summary});await save();
    }
    journal.status='completed';await save();
@@ -45,11 +46,13 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('campaign pipeline with fake 
    await runLiveStage(id,'finish');await runLiveStage(id,'finish');
    const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],view=liveView(row);
    expect(row.status).toBe('completed');expect(row.checkpoint).toEqual({});expect(row.report.campaignAssessment.brief).toBe(brief);
-   expect(calls.ai).toHaveBeenCalledTimes(mode==='preset'?1:2);expect(calls.probe).toHaveBeenCalledTimes(2);
-   expect(view.report?.campaign?.criteria[0]).toMatchObject({matched:1,unknown:1});
-   if(mode==='preset')expect(view.report?.campaign?.criteria[2]).toMatchObject({matched:0,unknown:2});
-   expect(view.report?.ai?.calls).toBe(mode==='preset'?1:2);
-   expect(JSON.stringify(view)).not.toMatch(/public_fixture|PRIVATE_TEXT|sourceIndex|"evidence"/);
+   expect(calls.ai).toHaveBeenCalledTimes(mode==='preset'?2:3);expect(calls.probe).toHaveBeenCalledTimes(2);
+   expect(view.report?.campaign?.criteria[0]).toMatchObject({matched:1,unknown:2});
+   if(mode==='preset')expect(view.report?.campaign?.criteria[2]).toMatchObject({matched:0,unknown:3});
+   expect(view.report?.ai?.calls).toBe(mode==='preset'?2:3);
+   expect(view.report?.cohorts?.comments.gender).toEqual({女性:1});expect(view.report?.cohorts?.comments.age).toEqual({'30代':1});
+   expect(view.report?.cohorts?.likes.gender).toEqual({不明:1,男性:1});expect(view.report?.cohorts?.likes.age).toEqual({不明:1,'40代':1});
+   expect(JSON.stringify(view)).not.toMatch(/public_fixture|public_like|PRIVATE_TEXT|PRIVATE_NAME|PRIVATE_LIKE_NAME|sourceIndex|"evidence"/);
    expect((await reserveLive(owner,{url,requestKey,campaignBrief:brief,scopeMode:'comments_and_likes'})).created).toBe(false);
   }finally{
    await query('DELETE FROM live_analyses WHERE id=$1',[id]);

@@ -80,6 +80,7 @@ export default function LiveResults({report}:{report:Report;actualYen:number|nul
   {report.engagement&&report.cohorts&&<div className="live-cohort-selection"><span>反応の種類</span><div className="live-audience-filters" role="group" aria-label="分析する反応の種類">
    {([['all','全員',report.analyzedPeople],['likes','いいねした人',report.cohorts.likes.analyzedPeople],['comments','コメントした人',report.cohorts.comments.analyzedPeople]] as const).map(([key,label,count])=><button type="button" key={key} aria-pressed={scope===key} onClick={()=>setSelection(key)}>{label}<span>{number(count)}人</span></button>)}
   </div></div>}
+  {report.engagement&&<p className="live-population-equation" aria-label="対象人数の計算"><strong>人数の数え方</strong><span>いいね{number(report.engagement.identifiedLikers)}人 ＋ コメント{number(report.engagement.commentPeople)}人 − 重複{number(report.engagement.bothPeople)}人 ＝ 全員{number(report.analyzedPeople)}人</span><small>両方に反応した人は、全員の集計では1人として数えます。</small></p>}
   <CampaignOutcome campaign={data.campaign} total={total}/>
   <div className={`live-feature-focus ${focused?'is-matched':'is-reference'}`}>
    <div className="live-feature-heading"><h3>{focused?`案件に接点がある${number(featureTotal)}人の特徴`:`参考：${allFeaturesLabel}の特徴`}</h3><span>{focused?'案件に接点あり':'全体の参考情報'}</span></div>
