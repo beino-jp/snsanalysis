@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 export function checkCloudflareConfig(c){
+ if(c.minify!==true||c.keep_names!==true)throw Error('起動時CPUを抑える圧縮と診断用の名前保持が必要です');
  if(c.name!=='beino-insight-test'||c.workers_dev!==false||c.preview_urls!==false)throw Error('専用テストWorkerと無効化された標準URLが必要です');
  if(!Array.isArray(c.routes)||c.routes.length>1||c.routes.some(r=>!r||typeof r!=='object'||r.pattern!=='test.beino-insight.com'||r.custom_domain!==true||Object.keys(r).some(k=>!['pattern','custom_domain'].includes(k))))throw Error('公開先は専用の検証ホストだけを指定してください');
  if(c.compatibility_flags?.includes('nodejs_compat')!==true||c.vars?.APP_ORIGIN!=='https://test.beino-insight.com'||c.vars?.DEMO_AUTH!=='false'||c.vars?.DEPLOY_TARGET!=='cloudflare')throw Error('テスト環境の認証・互換性設定が不正です');

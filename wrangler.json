@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "beino-insight-test",
+  "minify": true,
+  "keep_names": true,
   "main": "cloudflare/entry.mjs",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": [
