@@ -24,7 +24,7 @@ it('inspects paid-account limits and the bounded run list without any write capa
 it('refuses incomplete or failed account/run-list audits',async()=>{
  const {row,operations}=stoppedQuotaFixture(),plan=profileQuotaPlan(row,operations),base=client();
  for(const page of [{items:[],offset:0,count:0,total:1},{items:[],count:0,total:0},null])await expect(auditProfileQuota(plan,{...base,runs:()=>({list:async()=>page})})).rejects.toThrow('PROFILE_QUOTA_RUN_UNCONFIRMED');
- await expect(auditProfileQuota(plan,{...base,runs:()=>({list:async()=>{throw Error('fixture-403');}})})).rejects.toThrow('fixture-403');
+ await expect(auditProfileQuota(plan,{...base,runs:()=>({list:async()=>{throw Object.assign(Error('private SDK body'),{statusCode:403});}})})).rejects.toMatchObject({stage:'runs',reason:'HTTP_403'});
  await expect(auditProfileQuota(plan,{...base,user:()=>({get:async()=>({id:'fixture',isPaying:true,plan:{isEnabled:true}}),limits:async()=>({limits:{maxMonthlyUsageUsd:19},current:{monthlyUsageUsd:18.99}})})})).rejects.toThrow('PROFILE_QUOTA_ACCOUNT_LIMIT');
 });
 it('starts at the failed profile batch and stays below the workflow step limit even at 1020 people',async()=>{

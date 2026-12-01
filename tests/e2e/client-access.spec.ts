@@ -178,13 +178,13 @@ for(const [width,blocked]of [[1440,false],[375,false],[1440,true]] as const)test
   for(const op of stoppedQuotaFixture().operations)await db.query('INSERT INTO live_operations(analysis_id,key,state) VALUES($1,$2,$3)',[quotaId,op.key,op.state]);
   await page.route(`**/api/live-analyses/${quotaId}/quota-resume`,async route=>{
    const input=route.request().postDataJSON();
-   if(input.action==='preview'){previews++;return blocked?route.fulfill({status:409,json:{error:'Apifyの有料利用枠を確認できません。'}}):route.fulfill({json:{review:'a'.repeat(64),people:408,savedProfiles:19,retryPeople:20,remainingProfiles:388,estimatedYen:1051,unconfirmedCostCeilingUsd:0.052}});}
+   if(input.action==='preview'){previews++;return blocked?route.fulfill({status:409,json:{error:'Apifyの利用枠の読み取りを拒否されました。確認コード：LIMITS:HTTP_403',diagnostic:'LIMITS:HTTP_403'}}):route.fulfill({json:{review:'a'.repeat(64),people:408,savedProfiles:19,retryPeople:20,remainingProfiles:388,estimatedYen:1051,unconfirmedCostCeilingUsd:0.052}});}
    expect(input).toEqual({action:'start',review:'a'.repeat(64)});starts++;await startGate;return route.fulfill({json:{id:quotaId}});
   });
   await page.goto('/admin/live-status');const section=page.getByRole('region',{name:'Apify利用枠変更後の再開'});await expect(section).toBeVisible();expect(previews).toBe(0);expect(starts).toBe(0);
   await section.getByRole('button',{name:'Apifyの利用枠と実行履歴を確認'}).click();expect(starts).toBe(0);
   expect((await db.query('SELECT checkpoint FROM live_analyses WHERE id=$1',[quotaId])).rows[0].checkpoint).toEqual(row.checkpoint);
-  if(blocked){await expect(section.getByRole('alert')).toContainText('有料利用枠を確認できません');await expect(section.getByRole('button',{name:'保存済みデータを使って分析を再開'})).toHaveCount(0);return;}
+  if(blocked){await expect(section.getByRole('alert')).toContainText('LIMITS:HTTP_403');await expect(section.getByText(/追加取得・AI分析は開始していません/)).toBeVisible();await expect(section.getByRole('button',{name:'保存済みデータを使って分析を再開'})).toHaveCount(0);expect(starts).toBe(0);return;}
   await expect(section.getByText(/残り388人のプロフィール確認/)).toBeVisible();expect(previews).toBe(1);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/quota-resume-${width}.png`,fullPage:true});
   const start=section.getByRole('button',{name:'保存済みデータを使って分析を再開'});await start.click();await expect.poll(()=>starts).toBe(1);await expect(section.getByRole('button',{name:'再開を受け付けています…'})).toBeDisabled();releaseStart();await expect(page).toHaveURL(/\/analyze\/history$/);expect(starts).toBe(1);

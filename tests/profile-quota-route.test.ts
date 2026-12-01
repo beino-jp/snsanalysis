@@ -5,6 +5,7 @@ vi.mock('../src/server/auth',()=>({requireInternalMutation:mocks.auth}));
 vi.mock('@opennextjs/cloudflare',()=>({getCloudflareContext:mocks.context}));
 vi.mock('../src/server/live/profile-quota-resume',()=>({previewProfileQuota:mocks.preview,resumeProfileQuota:mocks.resume}));
 import {POST} from '../src/app/api/live-analyses/[id]/quota-resume/route';
+import {quotaAuditStep} from '../src/server/live/quota-audit-error';
 const id='00000000-0000-4000-8000-000000000001',request=(body:unknown)=>new NextRequest(`https://test.example.test/api/live-analyses/${id}/quota-resume`,{method:'POST',body:JSON.stringify(body)}),context={params:Promise.resolve({id})};
 afterEach(()=>{vi.resetAllMocks();vi.unstubAllEnvs();});
 function configure(){vi.stubEnv('DEPLOY_TARGET','cloudflare');mocks.auth.mockResolvedValue('admin@example.test');mocks.context.mockResolvedValue({env:{LIVE_ANALYSIS_WORKFLOW:{}}});}
@@ -21,6 +22,17 @@ it.each([{action:'start'},{action:'preview',review:'a'.repeat(64)},{action:'star
 });
 it('shows bounded account/run-history guidance without provider bodies or keys',async()=>{
  configure();mocks.preview.mockRejectedValueOnce(Error('PROFILE_QUOTA_ACCOUNT_LIMIT'));
- expect(await(await POST(request({action:'preview'}),context)).json()).toEqual({error:expect.stringContaining('有料プラン')});
+ expect(await(await POST(request({action:'preview'}),context)).json()).toMatchObject({error:expect.stringContaining('有料プラン'),diagnostic:'SOURCE:PROFILE_QUOTA_ACCOUNT_LIMIT'});
  mocks.preview.mockRejectedValueOnce(Error('PRIVATE_PROVIDER_BODY_AND_KEY'));const response=await POST(request({action:'preview'}),context);expect(response.headers.get('Cache-Control')).toBe('no-store');expect(JSON.stringify(await response.json())).not.toContain('PRIVATE_');
+});
+it('returns the actual rejected read stage without turning preview into a start',async()=>{
+ configure();mocks.preview.mockImplementation(()=>quotaAuditStep('limits',()=>{throw Object.assign(Error('PRIVATE_PROVIDER_BODY_AND_KEY'),{statusCode:403});}));
+ const response=await POST(request({action:'preview'}),context),body=await response.json() as {diagnostic:string;error:string};
+ expect(body.diagnostic).toBe('LIMITS:HTTP_403');expect(body.error).toContain('読み取り権限');expect(JSON.stringify(body)).not.toContain('PRIVATE');expect(mocks.resume).not.toHaveBeenCalled();
+});
+it('distinguishes expired sign-in and missing Workflow configuration before a provider read',async()=>{
+ configure();mocks.auth.mockRejectedValueOnce(Error('UNAUTHORIZED'));
+ expect(await(await POST(request({action:'preview'}),context)).json()).toMatchObject({diagnostic:'AUTHORIZATION:UNAUTHORIZED',error:expect.stringContaining('ログイン')});
+ mocks.context.mockResolvedValueOnce({env:{}});
+ expect(await(await POST(request({action:'preview'}),context)).json()).toMatchObject({diagnostic:'CONFIGURATION:WORKFLOW_REQUIRED'});expect(mocks.preview).not.toHaveBeenCalled();
 });
