@@ -818,3 +818,9 @@ main dfc5fdf986aae0eb180bed6c3ab564e60d819360のtree一致、verify/Workers Buil
 本人画面でトークンのLimit token permissionsがオンと確認した後、権限制限OFFはアカウント全体へ権限が広がること、料金上限とは別であることを説明。本人のBilling→Limits画面では月間platform usage上限19 USD、使用0.61 USD、前払い残18.39 USD、上限到達で停止の案内を確認した。上限額を変更せず、アプリ専用トークンだけを対象とする案内の後、本人が「対応した今分析ちゅ」と報告。これは本人の再開報告で、こちらから実DBの進行/完走を確認した証拠ではない。追加の再開・取得・AIをこちらから起動しない。
 
 本人が一般ユーザーに金額等を表示しない仕様か確認を依頼。通常の開始/結果画面には費用カードがないが、開始前APIにestimatedYen/ceilingYen/monthlyApiBudgetYen、履歴APIにactualYen/costUsd/ceilingYen、見積もり拒否時の文言に3,000円、停止理由に費用確認が残っていた。単に満たしているとは答えず、一般向け応答から財務項目と内部停止理由を除き、金額なしの受付可否/管理者問い合わせに揃える。サーバー側の1回3,000円/月15,000円、予約・精算・個別課金cap・再開条件は変更しない。管理者専用/admin/live-statusと保護された再開APIでは従来どおり費用を確認できる。
+
+### PR#31 検証成功、Cloudflareへの配置で停止
+
+PR#31 https://github.com/beino-jp/snsanalysis/pull/31 を最終head ad74234eabc41f94708f61be981c40a3abd3e1cfでCI2件成功後に統合。PostgreSQL込み70ファイル/382テスト、最終の一般向け公開データ/表示21テスト、Cloudflareビルド（型検査含む）、明示config dry-run成功。workerd/Chromiumの対象4ファイル35ケースはPC/375px、通常結果、金額なしの見積拒否/予算停止、一般ユーザーの管理者画面/API拒否、管理者の費用表示、元のDB金額不変を確認した。最初の全42ケース実行では、新規テストのalertがNext.js announcerにも一致した1件を直し、今回の対象外の旧デモ/招待fixtureに必要なChrome/5432 DBがない5件は成功扱いしない。最終対象35件は全成功。ローカルWorker/DBは停止済み。実サービスの有料処理は起動していない。
+
+統合main 0955a8f97453d2ad1c0a9b9e1b8e35ac153e6822と最終headのtree一致。Workers Buildsは失敗（Build ce6f7ed1-dd78-4f9f-885e-5949f7d829be）。GitHubのcheck outputにはログ本文/注釈なしで原因未確定。GitHub Checksのrerequest APIは接続権限checks=write不足で403となり、再試行は起動していない。これは自動承認レビューの拒否ではなく外部API権限の拒否。こちらにはCloudflare認証がないため、本人へ失敗Buildの末尾エラー文を確認依頼中。配置済みと報告しない。一般向けの金額非表示は旧版の例外/APIに残っており、この失敗を解消して新しいBuildの成功を確認することが残件。
