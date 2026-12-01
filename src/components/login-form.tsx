@@ -1,6 +1,7 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
-import { BarChart3, ShieldCheck, Loader2 } from "lucide-react";
+import { ShieldCheck, Loader2 } from "lucide-react";
+import BrandMark from './brand-mark';
 export default function LoginForm({demo=false}:{demo?:boolean}) {
   const [email, setEmail] = useState(demo ? "demo@reach.local" : ""),
     [password, setPassword] = useState(""),
@@ -43,10 +44,7 @@ export default function LoginForm({demo=false}:{demo?:boolean}) {
     <main className="login">
       <section className="login-story">
         <div className="brand">
-          <span className="brand-symbol">
-            <BarChart3 size={23} />
-          </span>
-          reach<span className="brand-light">insight</span>
+          <BrandMark/>
         </div>
         <div>
           <span className="eyebrow">BEYOND THE NUMBERS</span>

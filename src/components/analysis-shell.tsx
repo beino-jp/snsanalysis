@@ -1,6 +1,7 @@
 'use client';
 import {useState,type ReactNode} from 'react';
-import {BarChart3,Link2,History,LogOut,ShieldCheck} from 'lucide-react';
+import {Link2,History,LogOut,ShieldCheck} from 'lucide-react';
+import BrandMark from './brand-mark';
 export default function AnalysisShell({children,historyOnly}:{children:ReactNode;historyOnly:boolean}){
  const [leaving,setLeaving]=useState(false),[error,setError]=useState(false);
  async function logout(){
@@ -10,7 +11,7 @@ export default function AnalysisShell({children,historyOnly}:{children:ReactNode
  }
  return <div className="analysis-workspace">
   <aside className="analysis-sidebar">
-   <a href="/analyze" className="brand" aria-label="Reach Insight 分析画面"><span className="brand-symbol"><BarChart3 size={24}/></span><span>reach<span className="brand-light">insight</span></span></a>
+   <a href="/analyze" className="brand" aria-label="Reach Insight 分析画面"><BrandMark/></a>
    <span className="analysis-nav-label">ワークスペース</span>
    <nav aria-label="ワークスペース">
     <a href="/analyze" aria-current={!historyOnly?'page':undefined}><Link2 size={19}/>投稿を分析する</a>

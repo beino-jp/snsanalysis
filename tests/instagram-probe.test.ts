@@ -156,6 +156,25 @@ it("never retries a start whose result is unknown", async () => {
   expect(journal.runs[0].status).toBe("start_unknown");
   expect(journal.status).toBe("manual_check_required");
 });
+it('retries only a transient dataset read without repeating either paid start',async()=>{
+ const fake=fakeClient(),dataset=fake.client.dataset;let failed=false;
+ fake.client.dataset=(id:string)=>({...dataset(id),listItems:async()=>{if(id==='1'&&!failed){failed=true;throw Object.assign(Error('gateway'),{statusCode:502});}return dataset(id).listItems();}});
+ const journal:any={runs:[]};await executeProbe(fake.client,plan,journal,async()=>{});
+ expect(failed).toBe(true);expect(fake.start).toHaveBeenCalledTimes(2);expect(journal.status).toBe('completed');
+});
+it('retains the original run and data when transient status reads stay unavailable',async()=>{
+ const fake=fakeClient(),start=fake.start.getMockImplementation()!,run=fake.client.run,error=Object.assign(Error('gateway'),{statusCode:502});
+ fake.start.mockImplementation(async()=>({...await start(),status:'RUNNING'}));
+ const wait=vi.fn().mockRejectedValue(error);fake.client.run=(id:string)=>({...run(id),waitForFinish:wait});
+ const journal:any={runs:[]};await expect(executeProbe(fake.client,plan,journal,async()=>{})).rejects.toBe(error);
+ expect(wait).toHaveBeenCalledTimes(3);expect(fake.start).toHaveBeenCalledTimes(1);expect(fake.deleted).toEqual([]);
+ expect(journal.runs[0]).toMatchObject({runId:'1',phase:'waiting',cleanup:'retained_for_recovery',failureReason:'PROVIDER_HTTP_502'});
+});
+it('does not retry a paid start that returns a gateway error',async()=>{
+ const fake=fakeClient();fake.start.mockRejectedValue(Object.assign(Error('gateway'),{statusCode:502}));
+ const journal:any={runs:[]};await expect(executeProbe(fake.client,plan,journal,async()=>{})).rejects.toThrow('gateway');
+ expect(fake.start).toHaveBeenCalledTimes(1);expect(journal.runs[0].status).toBe('start_unknown');
+});
 it("does not start a second paid step when deletion fails", async () => {
   const fake = fakeClient(false, true);
   const journal: any = { runs: [] };

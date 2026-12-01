@@ -854,3 +854,13 @@ PR#32 https://github.com/beino-jp/snsanalysis/pull/32 を最終head86d7588c2a407
 PR#33 https://github.com/beino-jp/snsanalysis/pull/33 を最終head00df91f1934916c5bdf94763306df2e3593b066bでverify2件成功後に統合。PostgreSQL込み72ファイル/399テスト、最終対象53テスト、Cloudflareビルド/型検査、最終workerd/Chromium関連4ファイル35ケースが成功。初回全体検証中に否定/曖昧文をモデルのage fallbackが保持する回帰例を追加し1件失敗したが、そのガードを含む最終版で全399件を再実行して成功した。PC/375pxで100点でも充足度0.8%なら参考評価、コメント集計の未採点条件、全員不明は点数なし、人数の重複、費用非表示を確認。実ユーザーの属性正答率/不明率改善を確認したとは言わない。
 
 統合main9725407892922b78ddd8fb074ecd432c343fb164のtreeが最終headと一致。main verifyとWorkers Buildsの成功を確認（Build a5563a35-6adb-4f3d-8417-5d37f9aac10d、Version136fe4fb-75e4-469c-aa5d-c916ac0b005b）。Cloudflareは完了時に別check-run IDを作る場合があるため、古い単一check IDのin_progressだけで未反映と判断せず、commit/check-runsの最新一覧で照合する。公開/loginはHTTP200で、リンクされたCSSに新しいlive-fit-summaryが含まれることを確認。未認証の履歴/adminは307。Python urllibは接続経路で403となったがcurlで200と配信物を確認し、サービス自体の拒否とは扱わない。実サービスの認証済み結果/取得/AI/再開/予約操作は未実行。ローカルfixture Worker/DBは停止済み。
+
+## 2026-12-01 シェアURL・要件入力・ロゴと新しい取得停止
+
+本人がInstagram共有URLをパラメータ付きで貼り付けたいと依頼。validateUrl/liveUrl/probePlanは既にquery/hashを除いた同じ投稿URLへ正規化していたため、手動で削除する以前の案内は不要だった。画面にそのまま貼れる説明を追加し、受付確認後は正規化されたURLへ入力表示を更新する。同一投稿のパラメータ違いで二重予約にならないこと、PC/375pxで1回の開始だけを送ることを確認する。外部ホスト/認証情報の制限を緩めず、実サービスの分析を勝手に起動しない。
+
+本人がロゴの文字化けと要件欄の記入例/詳細な条件の照合を依頼。文字はUTF-8破損ではなく、nested brand-lightへmargin-left:-7pxが適用されて重なっていた。分析/ログイン画面のwordmarkを共通化し、重ならない配置へ変更する。要件は固定のアイススケート文を実値として入れず、空欄+薄い詳細記入例+短い記入例と説明にする。5文字の「旅行のPR」から受け付け、短文からは未記入の人口属性や条件を創作しない。詳細文は期間・活動種別・除外・AND/ORを既存最大4観点のrequirement内にも保持し、個人判定でも全条件を照合する指示を明示する。モデルの実精度向上を架空応答の接続試験で証明したとは扱わない。入力/出力token枠、1,500文字の根拠、予算、スコア配点は維持する。
+
+新しい本人の画面は作成12/1 18:52:11、acquire/PROVIDER_HTTP_502でmanual_check_required。取得journal ready、3実行/3run ID保存、保存済み対象10人、プロフィール0実行、判定0人、未確定AIなし、3,000円予約保持。AI/CPUや以前の無料枠403を原因と決めつけない。現行adminは3件それぞれの状態を表示していなかったので、既存の安全なsnapshotを表示し、保存件数も各stepのpost/comment/like集計から出す。raw run ID/本文/キーは表示しない。
+
+今後の502/503/504に対してGET/listのみ最大2回の短い再読取を追加し、SDK全体のmaxRetries=0と有料startの1回限りを維持する。読み取り失敗が続いた場合は既存runとストレージを削除せずretained_for_recoveryで保持する（元のstart timeout/capは有効）。今回の旧コードで既に停止した実行の結果が残っているかは未確認。旧finallyではread失敗時でもabort/deleteへ進む場合があるため、今回の3取得記録のstatus/phase/cleanup/保存件数を照合するまで、再開/新規取得/予約解除は行わない。再開できたと報告しない。

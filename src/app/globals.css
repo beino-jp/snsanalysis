@@ -103,6 +103,9 @@ button {
   font-weight: 400;
   margin-left: -7px;
 }
+.brand-wordmark{display:inline-flex;align-items:baseline;gap:0;letter-spacing:-.5px}
+.brand-wordmark .brand-light{margin-left:0}
+.brand .brand-symbol{flex-shrink:0}
 .brand-symbol {
   background: #426bf0;
   display: grid;

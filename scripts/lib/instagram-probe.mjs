@@ -1,5 +1,6 @@
 import {probeFailureReason} from './probe-failure.mjs';
 import {profileRecords} from './profile-records.mjs';
+import {readApify} from './apify-read.mjs';
 export function probePlan(raw) {
   const u = new URL(raw);
   if (
@@ -162,10 +163,10 @@ export async function executeProbe(client, plan, journal, save, onItems) {
   // Inspect BOTH actors before starting any paid operation.
   const prepared = [];
   for (const step of plan.steps) {
-    const actor = await client.actor(step.actor).get();
+    const actor = await readApify(()=>client.actor(step.actor).get());
     if (!actor) throw Error("Actorを確認できません");
     validatePricing(actor, step);
-    const build = await (await client.actor(step.actor).defaultBuild()).get();
+    const build = await readApify(async()=> (await client.actor(step.actor).defaultBuild()).get());
     if (!build) throw Error("Buildを確認できません");
     prepared.push({ ...step, build: validateBuild(build, step) });
   }
@@ -202,7 +203,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         !["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"].includes(run.status) &&
         Date.now() < deadline
       ) {
-        run = await client.run(run.id).waitForFinish({ waitSecs: 10 });
+        run = await readApify(()=>client.run(run.id).waitForFinish({ waitSecs: 10 }));
         if (!run) throw Error("実行状態を確認できません");
       }
       entry.status=run.status;
@@ -224,7 +225,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         const seen=new Set(),requested=new Set(step.input.usernames.map(name=>name.toLowerCase()));
         do{
           const limit=Math.min(20,step.limit-offset);
-          const page=await client.dataset(run.defaultDatasetId).listItems({offset,limit,clean:true});
+          const page=await readApify(()=>client.dataset(run.defaultDatasetId).listItems({offset,limit,clean:true}));
           if(!Number.isInteger(page.total)||page.total<0||page.total>step.limit)throw Error("取得件数が上限を超えたため停止");
           if((total!==undefined&&page.total!==total)||!Array.isArray(page.items)||page.items.length>limit||offset+page.items.length>page.total||(!page.items.length&&offset<page.total))throw Error('PROFILE_PAGINATION_INVALID');
           total=page.total;entry.datasetTotal=total;
@@ -236,7 +237,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
           entry.summary={profileRecords:offset};entry.phase="reading";await save();
         }while(offset<total);
       }else{
-        const page=await client.dataset(run.defaultDatasetId).listItems({limit:step.limit+1,clean:true});
+        const page=await readApify(()=>client.dataset(run.defaultDatasetId).listItems({limit:step.limit+1,clean:true}));
         if(page.total>step.limit||page.items.length>step.limit)throw Error("取得件数が上限を超えたため停止");
         entry.datasetTotal=page.total;
         const profiles=step.key==='profiles'?profileRecords(page.items,step.input.usernames):null;
@@ -254,15 +255,15 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         entry.status = "start_unknown";
         journal.status = "manual_check_required";
         await save();
-      } else if(step.key==='profiles'&&['reading','saving'].includes(entry.phase)&&entry.status!=='verified'){
-        // A failed local commit must not delete the only copy of its input.
-        // Keep this completed run for one guarded readback, never another start.
+      } else if(entry.status!=='verified'&&(step.key==='profiles'&&['reading','saving'].includes(entry.phase)||['waiting','reading','saving'].includes(entry.phase)&&['PROVIDER_HTTP_502','PROVIDER_HTTP_503','PROVIDER_HTTP_504'].includes(entry.failureReason))){
+        // Keep the only copy after a failed commit or an exhausted transient
+        // read. The original start retains its timeout/cap; never start again.
         entry.cleanup='retained_for_recovery';journal.status='manual_check_required';await save();
       } else {
         entry.cleanup = "pending";
         await save();
         try {
-          const latest = await client.run(run.id).get();
+          const latest = await readApify(()=>client.run(run.id).get());
           if (!latest) throw Error("実行状態不明");
           if (
             !["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"].includes(
@@ -270,9 +271,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
             )
           )
             await client.run(run.id).abort();
-          const stopped = await client
-            .run(run.id)
-            .waitForFinish({ waitSecs: 10 });
+          const stopped = await readApify(()=>client.run(run.id).waitForFinish({ waitSecs: 10 }));
           if (
             !stopped ||
             !["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"].includes(
