@@ -1,6 +1,6 @@
 import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
 export const AI_RETRY_OUTPUT_TOKENS=3200;
-export function hasProfileText(profile:any){return !!profile&&!profile.private&&!profile.unavailable&&(typeof profile.biography==='string'&&profile.biography.length>0||typeof profile.selfDescription==='string'&&profile.selfDescription.length>0||Array.isArray(profile.latestPosts)&&profile.latestPosts.some((p:any)=>typeof p.caption==='string'&&p.caption.length>0));}
+export function hasProfileText(profile:any){return !!profile&&!profile.unavailable&&(typeof profile.biography==='string'&&profile.biography.trim().length>0||typeof profile.selfDescription==='string'&&profile.selfDescription.trim().length>0||!profile.private&&Array.isArray(profile.latestPosts)&&profile.latestPosts.some((p:any)=>typeof p.caption==='string'&&p.caption.trim().length>0));}
 export function retainedCostCeiling(state:any){
  const costs=[...(state.runs??[]),...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].map((r:any)=>r.costUsd);
  const recovery=state.profileContinuation??state.profileQuotaRecovery??state.acquisitionRecovery;

@@ -30,7 +30,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('engagement pipeline with iso
      await onItems('likes',items);journal.runs.push({key:'likes',actor:step.actor,status:'verified',cleanup:'deleted',costUsd:0.005,summary:{likerRecords:items.length}});
     }else{
      expect(step.input.usernames.length).toBeLessThanOrEqual(40);expect(step.cap).toBe(0.12);profiles.push([...step.input.usernames]);
-     await onItems('profiles',step.input.usernames.map((username:string)=>({username,private:true,biography:'Never send private text to AI'})));
+     await onItems('profiles',step.input.usernames.map((username:string)=>({username,private:true,biography:'',latestPosts:[{caption:'Never send private text to AI'}]})));
      journal.runs.push({key:'profiles',status:'verified',cleanup:'deleted',costUsd:0.0026*step.input.usernames.length});
     }
     await save();

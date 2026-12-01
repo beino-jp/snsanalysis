@@ -73,3 +73,10 @@ it('explains a bounded collection separately from the post count without inventi
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,engagement:{...source.engagement!,identifiedLikers:397,likerRecords:400,unidentifiedLikers:2}}}));
  expect(html).toContain('いいねの取得上限は1,000人、今回の分析対象は397人');expect(html).toContain('取得した一覧は400件');expect(html).toContain('ユーザー名を確認できない記録は2件');expect(html).not.toContain('利用枠超過');
 });
+it('presents a report with next actions and evidence proportions while qualifying a sparse low score',()=>{
+ const source=prOutcomeFixture().report!,campaign={...source.campaign!,unknownPeople:850,criteria:source.campaign!.criteria.map(c=>({...c,notMatched:c.matched*9,unknown:1009-c.matched*10}))};
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,campaign},createdAt:'2026-12-01T09:52:11Z',url:'https://www.instagram.com/p/FIXTURE_ONLY/'}));
+ expect(html).toContain('PRマーケティングレポート');expect(html).toContain('印刷・PDF保存');expect(html).toContain('次の施策のヒント');expect(html).toContain('情報が限られるため、総合評価は参考値');expect(html).not.toContain('案件との適合度が低い');
+ expect(html).toContain('接点あり8人、条件と異なる72人、判断できない929人');expect(html).toContain('入力した本文量の詳しい記録がありません');expect(html).toContain('2026/12/1 18:52:11');
+ expect(html).not.toMatch(/円|USD|ceilingYen|costUsd/);
+});
