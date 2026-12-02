@@ -10,8 +10,12 @@ export function retainedCostCeiling(state:any){
 }
 export function aiRemainingEstimate(state:any,index:number,outputTokens:number,inputTokens:number){
  const profiles=new Map((state.profileInputs??[]).map((p:any)=>[p.username,p]));
- const remaining=(state.names??[]).slice(index+1).filter((name:string)=>hasProfileText(profiles.get(name))).length;
- const current=hasProfileText(profiles.get(state.names[index]))?(inputTokens*0.4+outputTokens*1.6)/1e6:0;
+ // Cheap conservative presence check; do not rebuild every person's full prompt
+ // and re-scan their captions on each possible AI retry.
+ const commenters=new Set((state.evidenceVersion===2?state.comments??[]:[]).filter((c:any)=>typeof c.text==='string'&&c.text.trim()).map((c:any)=>c.username?.toLowerCase()));
+ const hasText=(name:string)=>hasProfileText(profiles.get(name))||commenters.has(name);
+ const remaining=(state.names??[]).slice(index+1).filter(hasText).length;
+ const current=hasText(state.names[index])?(inputTokens*0.4+outputTokens*1.6)/1e6:0;
  const future=remaining*(inputTokens*0.4+EXPANDED_AI_OUTPUT_TOKENS*1.6)/1e6;
  return Math.ceil((retainedCostCeiling(state)+current+future)*300);
 }

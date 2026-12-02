@@ -36,3 +36,9 @@ it('bounds a 1000-liker plus 20-comment campaign including all profile batches a
  const estimate=estimateLive('https://www.instagram.com/p/FIXTURE_ONLY/',true,true,true);
  expect(estimate).toBe(2989);expect(()=>requireEstimateWithinLimit(estimate)).not.toThrow();
 });
+it('rejects a positive unrelated hobby as contradictory evidence even if its quote exists',()=>{
+ const criterion={criteria:[{id:'c1',label:'アイススケートへの関心',requirement:'アイススケートへの関心',kind:'interest' as const,withinDays:null}]};
+ const finding=(quote:string)=>[{criterionId:'c1',status:'not_match',evidence:[{sourceIndex:0,quote}]}];
+ expect(groundCampaign(finding('旅行が趣味です'),criterion,[{text:'旅行が趣味です',publishedAt:null}],'2026-11-30T00:00:00Z')[0].status).toBe('unknown');
+ expect(groundCampaign(finding('アイススケートに興味がない'),criterion,[{text:'アイススケートに興味がない',publishedAt:null}],'2026-11-30T00:00:00Z')[0].status).toBe('not_match');
+});

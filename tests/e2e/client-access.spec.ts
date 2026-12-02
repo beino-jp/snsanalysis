@@ -232,3 +232,22 @@ for(const [width,blocked]of [[1440,false],[375,false],[375,true]] as const)test(
   if(beforeLedger)await db.query('UPDATE live_budget_months SET spent_yen=$2,reserved_yen=$3 WHERE period=$1',[source.row.period,beforeLedger.spent_yen,beforeLedger.reserved_yen]);else await db.query('DELETE FROM live_budget_months WHERE period=$1',[source.row.period]);await db.end();
  }
 });
+
+test('admin compares retained evidence without provider calls, result changes or leaking sources',async({page,context,baseURL})=>{
+ const id=randomUUID(),db=database();await db.connect();let writes=0;
+ const unknown={value:'不明',confidence:0,reason:'',evidence:[]},reference='2026-11-30T00:00:00.000Z';
+ const report={source:'server-analysis',audience:{people:[{username:'PRIVATE_REPLAY_PERSON',status:'private',gender:unknown,age:unknown,interests:[],description:''}]},qualityReplay:{version:1,reference,people:[{username:'PRIVATE_REPLAY_PERSON',private:true,sources:[{field:'biography',text:'私は30代女性です。',publishedAt:null}]}]}};
+ try{
+  await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,report,created_at) VALUES($1,$2,$3,$4,$5,3000,'completed',$6,$7)",[id,'admin-fixture@example.test',randomUUID(),'https://www.instagram.com/p/REPLAY_FIXTURE_ONLY/',period,JSON.stringify(report),new Date(Date.now()+5000)]);
+  await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
+  await page.route('**/api/live-analyses**',route=>{if(route.request().method()!=='GET'){writes++;return route.abort();}return route.continue();});
+  for(const width of [1440,375]){
+   await page.setViewportSize({width,height:1000});await page.goto('/admin/live-status');
+   const panel=page.getByRole('region',{name:'保存データでの判定検証'});await expect(panel).toContainText('保存結果 0人 → 現在の判定 1人');await expect(panel).toContainText('正答率を示す検証ではありません');
+   await expect(page.locator('body')).not.toContainText('PRIVATE_REPLAY_PERSON');await expect(page.locator('body')).not.toContainText('私は30代女性です');
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  const response=await context.request.get('/api/live-analyses');expect(JSON.stringify(await response.json())).not.toMatch(/PRIVATE_REPLAY_PERSON|私は30代女性|qualityReplay|sources/);
+  expect((await db.query('SELECT report FROM live_analyses WHERE id=$1',[id])).rows[0].report).toEqual(report);expect(writes).toBe(0);
+ }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
+});

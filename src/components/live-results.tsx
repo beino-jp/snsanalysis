@@ -48,7 +48,7 @@ function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:num
  const title=!evaluated?'この結果には案件別の評価がありません':matched>0?`案件条件との接点を${number(matched)}人に確認しました`:unknown===total?'案件との接点を判断する材料が不足しています':'今回確認できた範囲では、案件との接点は見つかりませんでした';
  return <section className={`live-pr-outcome ${evaluated&&matched>0?'has-matches':''}`} aria-label="今回のPRで確認できたこと">
   <div className="live-result-heading"><h3><Target size={20}/>今回のPRで確認できたこと</h3><span className="live-outcome-badge">{evaluated?'案件要件に沿った分析':'案件別評価は未実施'}</span></div>
-  <p className="report-section-kicker">01 / エグゼクティブサマリー</p>
+  <p className="report-section-kicker">01 / 総合サマリー</p>
   {evaluated&&<section className="live-fit-summary" aria-label="案件適合スコア">
    <div className="live-fit-points"><h4>案件適合スコア</h4><p><strong>{score===null?'—':score}</strong><span> / 100点</span></p><span className="live-fit-status">{score===null?'採点保留':fit?.reference?'参考スコア':'確認情報に基づく評価'}</span></div>
    <div className="live-fit-explanation"><strong>{fitLabel}</strong><p>{fit?.reference&&score!==null?'判断材料が限られるため、この点数だけでPRの良し悪しは決められません。':'不明は採点から除外しています。来場・購買の成果を示す点数ではありません。'}{score===100&&' 100点でも、調べた全員が案件に合うという意味ではありません。'}</p>
@@ -62,7 +62,7 @@ function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:num
   <div className="live-pr-reading"><strong>この結果の使い方</strong><p>{evaluated&&matched>0?'接点が見つかった条件を、次回のPRで届けたい層や訴求を考える材料にできます。':'公開情報だけで評価しきれないため、この結果だけでPRの良し悪しを決めないでください。'} 来場・購買・問い合わせなどの実績は未取得です。PR全体の成果は、それらの実績と合わせて判断します。</p></div>
   {campaign&&<>
    {evaluated?<><div className="report-section-title"><h4>条件ごとの評価</h4><span>人数の分母：{number(total)}人</span></div><div className="live-outcome-criteria" aria-label="案件条件別の反応">{campaign.criteria.map(c=><section key={c.id}>
-    <h4>{c.label}</h4><p>{c.requirement}</p><div><span>接点を確認</span><strong>{number(c.matched)}<small>人</small></strong></div>
+    <h4>{c.label}</h4><p>{c.requirement}</p>{c.displayNote&&<p className="form-hint">{c.displayNote}</p>}<div><span>接点を確認</span><strong>{number(c.matched)}<small>人</small></strong></div>
     <p className="live-criterion-score">条件の適合度 <strong>{fit?.criteria.find(s=>s.id===c.id)?.score??'—'}</strong> / 100点<small>判断できた{number(c.matched+c.notMatched)}人で計算。不明は除外</small></p>
     <div className="report-evidence-bar" role="img" aria-label={`接点あり${number(c.matched)}人、条件と異なる${number(c.notMatched)}人、判断できない${number(c.unknown)}人`}><span className="is-match" style={{width:`${total?c.matched/total*100:0}%`}}/><span className="is-different" style={{width:`${total?c.notMatched/total*100:0}%`}}/><span className="is-unknown" style={{width:`${total?c.unknown/total*100:0}%`}}/></div>
     <ul className="report-evidence-legend"><li><i className="is-match"/>接点あり <strong>{number(c.matched)}人</strong></li><li><i className="is-different"/>条件と異なる <strong>{number(c.notMatched)}人</strong></li><li><i className="is-unknown"/>判断できない <strong>{number(c.unknown)}人</strong></li></ul>
@@ -104,7 +104,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
  const focused=canFocus&&featureSelection==='matched',features=focused?data.matchedAudience!:data,featureTotal=features.analyzedPeople;
  const groups=features.interestGroups?.filter(group=>group.label!=='その他の関心')??[],other=features.interestGroups?.find(group=>group.label==='その他の関心');
  return <section ref={reportRoot} className="live-results marketing-report" aria-label="分析結果">
-  <header className="marketing-report-header"><div><p className="report-section-kicker">MARKETING REPORT</p><h3>PRマーケティングレポート</h3><p>反応の数から、案件との接点と次の施策へ。</p></div><button type="button" className="report-print-button" onClick={()=>window.print()}><Printer size={16}/>印刷・PDF保存</button></header>
+  <header className="marketing-report-header"><div><p className="report-section-kicker">マーケティングレポート</p><h3>PRマーケティングレポート</h3><p>反応の数から、案件との接点と次の施策へ。</p></div><button type="button" className="report-print-button" onClick={()=>window.print()}><Printer size={16}/>印刷・PDF保存</button></header>
   <div className="report-metadata"><span>集計対象：{scope==='all'?'全員（重複を除く）':scope==='likes'?'いいねした人':'コメントした人'} {number(total)}人</span>{createdAt&&Number.isFinite(Date.parse(createdAt))&&<span>分析受付：{new Date(createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</span>}{url&&<a href={url} target="_blank" rel="noopener noreferrer">対象の投稿を開く ↗</a>}</div>
   {url&&<p className="report-print-url">対象の投稿：{url}</p>}
   <nav className="report-section-nav" aria-label="レポートの項目"><a href="#report-assessment">案件の評価</a><a href="#report-audience">反応した人の特徴</a><a href="#report-coverage">調査範囲・情報量</a></nav>
@@ -141,6 +141,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
   </section>
   <section id="report-coverage" className="report-information" aria-label="調査範囲と不明の内訳"><p className="report-section-kicker">03 / 調査範囲と情報の限界</p><h3>どこまで分かったか</h3>
    <p>性別・年代・趣味・案件条件は、それぞれ確認できる情報が異なります。プロフィールを取得できても、すべての項目が分かるとは限りません。</p>
+   {(report.profileCoverage||report.textCoverage)&&<><h4>取得できた量と、判断できた量を分けて確認</h4><dl className="report-availability report-source-coverage" aria-label="全体の取得率と本文利用率">{report.profileCoverage&&<div><dt>全体のプロフィール取得率</dt><dd>{ratio(report.profileCoverage.received,report.profileCoverage.requested)}</dd><small>{number(report.profileCoverage.received)} / {number(report.profileCoverage.requested)}人</small></div>}{report.textCoverage&&<div><dt>プロフィールの公開本文を利用</dt><dd>{ratio(report.textCoverage.publicWithText+report.textCoverage.privateWithText,report.textCoverage.total)}</dd><small>{number(report.textCoverage.publicWithText+report.textCoverage.privateWithText)} / {number(report.textCoverage.total)}人（全体）</small></div>}</dl><p className="form-hint">プロフィールの受信は、年齢や性別が分かることを意味しません。以下の記述確認数は、選択中の反応の種類で集計しています。</p></>}
    <dl className="report-availability"><div><dt>性別の記述を確認</dt><dd>{number(known(data.gender))}<small> / {number(total)}人</small></dd></div><div><dt>年代の記述を確認</dt><dd>{number(known(data.age))}<small> / {number(total)}人</small></dd></div><div><dt>趣味・関心を確認</dt><dd>{number(data.interestPeople)}<small> / {number(total)}人</small></dd></div></dl>
    {report.textCoverage?<><h4>取得したプロフィールの情報量</h4><p className="form-hint">以下は反応の種類の選択にかかわらず、今回調べた{number(report.textCoverage.total)}人全体の内訳です。</p><dl className="report-input-breakdown"><div><dt>公開アカウント・本文あり</dt><dd>{number(report.textCoverage.publicWithText)}人</dd></div><div><dt>鍵アカウント・公開自己紹介等あり</dt><dd>{number(report.textCoverage.privateWithText)}人</dd></div><div><dt>鍵アカウント・公開本文なし</dt><dd>{number(report.textCoverage.private-report.textCoverage.privateWithText)}人</dd></div><div><dt>公開アカウント・本文なし</dt><dd>{number(report.textCoverage.publicWithoutText)}人</dd></div><div><dt>プロフィール未取得</dt><dd>{number(report.textCoverage.unavailable)}人</dd></div></dl><p className="form-hint">本文があっても、本人の年齢・性別や案件との接点が書かれていなければ不明です。公開アカウントで投稿本文を使えたのは{number(report.textCoverage.withPosts)}人。入力配分を記録した公開{number(report.textCoverage.audited)}人のうち、文字数上限で一部の本文を省いたのは{number(report.textCoverage.budgetLimited)}人です。</p></>:<p className="report-audit-unavailable">この保存済み結果には、入力した本文量の詳しい記録がありません。鍵アカウントだから情報がない、あるいは判定ロジックだけが原因とは断定できません。新しい記録では、公開自己紹介の有無や入力枠による省略も集計します。</p>}
   <details className="live-source-details"><summary>調査範囲・情報の充足度を確認する</summary>
@@ -152,8 +153,9 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
    {report.engagement&&<p className="form-hint">いいね一覧の取得：{number(report.engagement.likerRecords)}人 / 投稿の表示いいね：{number(report.displayedLikes)}件（{ratio(report.engagement.likerRecords,report.displayedLikes)}）。コメント取得：{number(report.commentRecords)}件 / 投稿の表示コメント：{number(report.displayedComments)}件（{ratio(report.commentRecords,report.displayedComments)}）。取得順や公開範囲に偏りがあるため、投稿全体へ換算しません。重複と投稿者本人は対象人数から除いています。</p>}
    {report.engagement?.likersStatus==='empty_or_unavailable'&&<p className="form-hint">いいねした人の一覧は取得できませんでした。「いいねした人が0人」という意味ではありません。</p>}
    {(report.engagement?.unidentifiedLikers??0)>0&&<p className="form-hint">いいね一覧のうち{number(report.engagement!.unidentifiedLikers)}人はユーザー名を確認できず、分析対象に含めていません。</p>}
-   <p className="form-hint">{report.scopeMode==='available_likes'?'いいね最大1,000人・コメント最大20件・プロフィール最大1,020人。':report.engagement?'この保存済み結果はいいね最大20人・コメント最大20件・プロフィール最大40人。':'この保存済み結果はコメント最大20件・プロフィール最大20人。'}返信は対象外です。プロフィール取得に含まれた投稿の本文だけを使い、過去365日の投稿を網羅した調査ではありません。</p>
-   {report.aiQuality&&report.aiQuality.incomplete>0&&<p className="form-hint">AIの有効な応答を確認できなかった{number(report.aiQuality.incomplete)}人は、不明として集計しています。</p>}
+   <p className="form-hint">{report.scopeMode==='available_likes'?'いいね最大1,000人・コメント最大20件・プロフィール最大1,020人。':report.engagement?'この保存済み結果はいいね最大20人・コメント最大20件・プロフィール最大40人。':'この保存済み結果はコメント最大20件・プロフィール最大20人。'}返信は対象外です。プロフィール取得に含まれた公開自己紹介・投稿本文を利用し、過去365日の投稿を網羅した調査ではありません。</p>
+   {report.textCoverage?.withComments!==undefined&&<p className="form-hint">今回の投稿に対する本人のコメント本文を判定に使えたのは、全体で{number(report.textCoverage.withComments)}人です。本人と同じユーザー名のコメントだけを使い、コメントの日時と投稿体験の日時は区別します。</p>}
+   {report.aiQuality&&report.aiQuality.incomplete>0&&<p className="form-hint">AIの有効な応答を確認できなかった{number(report.aiQuality.incomplete)}人は、AIで判定する項目を不明としています。本人の明記から機械的に確認できる年齢・性別は別途集計します。</p>}
    {report.ai&&<p className="form-hint">{report.ai.calls>0?`AI分析：OpenAI / ${report.ai.model}。公開情報のない人にはAI判定を行いません。`:'この分析ではOpenAIによる判定を行っていません。'}</p>}
    <p className="form-hint">リーチ・保存・シェア・来場・購買の実績は取得していません。</p>
   </details>

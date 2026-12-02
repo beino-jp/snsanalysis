@@ -255,7 +255,7 @@ for(const width of [1440,375])test(`campaign matches and general interests keep 
 });
 for(const width of [1440,375])test(`marketing report shows evidence, actions, public private-account bios and printable scope at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:1000});let mutations=0;
- const row=matchedAudienceFixture();row.report!.textCoverage={version:1,total:1009,unavailable:59,private:400,privateWithText:250,publicWithText:450,publicWithoutText:100,withPosts:200,budgetLimited:40,audited:550};
+ const row=matchedAudienceFixture();row.report!.textCoverage={version:1,total:1009,unavailable:59,private:400,privateWithText:250,publicWithText:450,publicWithoutText:100,withPosts:200,withComments:10,budgetLimited:40,audited:550};row.report!.profileCoverage={requested:1009,received:950,unavailable:59};
  await page.route('**/api/live-analyses**',route=>{if(route.request().method()!=='GET'){mutations++;return route.abort();}return route.fulfill({json:[row]});});
  await page.goto('/analyze/history');const result=page.getByRole('region',{name:'分析結果'});
  await expect(result.getByRole('heading',{name:'PRマーケティングレポート',exact:true})).toBeVisible();
@@ -264,6 +264,8 @@ for(const width of [1440,375])test(`marketing report shows evidence, actions, pu
  await expect(result.getByRole('region',{name:'案件適合スコア'})).toContainText('総合評価は参考値');
  await expect(result.getByRole('region',{name:'案件適合スコア'})).not.toContainText('案件との適合度が低い');
  const info=result.getByRole('region',{name:'調査範囲と不明の内訳'});
+ await expect(info.getByLabel('全体の取得率と本文利用率')).toContainText('全体のプロフィール取得率94.2%');
+ await expect(info.getByLabel('全体の取得率と本文利用率')).toContainText('プロフィールの公開本文を利用69.4%');
  await expect(info.locator('.report-input-breakdown')).toContainText('鍵アカウント・公開自己紹介等あり250人');
  await expect(info.locator('.report-input-breakdown')).toContainText('鍵アカウント・公開本文なし150人');
  await result.getByRole('button',{name:'コメントした人15人',exact:true}).click();await expect(result.locator('.report-metadata')).toContainText('コメントした人 15人');

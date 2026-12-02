@@ -63,5 +63,14 @@ export default async function LiveStatus(){
   {record?.canRecover&&<LiveRecovery id={record.id}/>}
   {record?.profileQuota&&<LiveProfileQuotaRecovery id={record.id} savedProfiles={record.profileQuota.savedProfiles}/>}
   {record?.likesRecovery&&<LiveLikesRecovery id={record.id} plan={record.likesRecovery}/>}
+  {record&&(record.status==='completed'||record.analysisFinished)&&<section className="panel live-card" aria-label="保存データでの判定検証">
+   <h2>保存データでの判定検証</h2>
+   <p>取得先やAIへ接続せず、現在の年齢・性別の記述判定を保存入力に適用した比較です。更新だけで確認でき、結果の上書き・再分析・予約変更は行いません。正答率を示す検証ではありません。</p>
+   {record.qualityReview?<>
+    <p>対象：{record.qualityReview.people.toLocaleString('ja-JP')}人 ／ 本人のコメントを利用：{record.qualityReview.withComments}人</p>
+    <dl><dt>性別の記述を確認</dt><dd>保存結果 {record.qualityReview.previousGender}人 → 現在の判定 {record.qualityReview.reviewedGender}人</dd><dt>年代の記述を確認</dt><dd>保存結果 {record.qualityReview.previousAge}人 → 現在の判定 {record.qualityReview.reviewedAge}人</dd><dt>いずれかの値が変わる対象</dt><dd>{record.qualityReview.changed}人</dd></dl>
+    <p>入力の再検証用データは、この分析記録とともに作成から90日後の削除対象です。個別の本文・氏名・画像はこの画面には表示しません。</p>
+   </>:<p>この結果には、再検証用の入力が残っていません。表示更新では不明人数を再判定できません。今後完了する分析から、入力の範囲内で再取得なしの判定検証に対応します。</p>}
+  </section>}
  </main>;
 }

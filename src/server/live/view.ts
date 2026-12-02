@@ -11,7 +11,7 @@ export type LiveAggregate=AudienceAggregate&{campaign?:ReturnType<typeof aggrega
 export type LiveReportView=LiveAggregate&{
  aiQuality?:{retried:number;incomplete:number;refused:number};
  profileCoverage?:{requested:number;received:number;unavailable:number};
- textCoverage?:{version:1;total:number;unavailable:number;private:number;privateWithText:number;publicWithText:number;publicWithoutText:number;withPosts:number;budgetLimited:number;audited:number};
+ textCoverage?:{version:1;total:number;unavailable:number;private:number;privateWithText:number;publicWithText:number;publicWithoutText:number;withPosts:number;withComments?:number;budgetLimited:number;audited:number};
  ai?:{provider:'openai';model:'gpt-4.1-mini';calls:number};
  scopeMode?:'comments'|'comments_and_likes'|'available_likes';
  displayedLikes:number;displayedComments:number;commentRecords:number;uniqueCommenters:number;
@@ -48,6 +48,7 @@ export function liveView(row:Record<string,any>){
   const text=report.textCoverage;
   if(text?.version===1&&['total','unavailable','private','privateWithText','publicWithText','publicWithoutText','withPosts','budgetLimited','audited'].every(key=>Number.isInteger(text[key])&&text[key]>=0&&text[key]<=people.length)&&text.total===people.length&&text.unavailable+text.private+text.publicWithText+text.publicWithoutText===people.length&&text.privateWithText<=text.private&&text.withPosts<=text.publicWithText&&text.budgetLimited<=text.audited&&text.audited<=text.publicWithText+text.publicWithoutText){
    publicReport.textCoverage={version:1,total:text.total,unavailable:text.unavailable,private:text.private,privateWithText:text.privateWithText,publicWithText:text.publicWithText,publicWithoutText:text.publicWithoutText,withPosts:text.withPosts,budgetLimited:text.budgetLimited,audited:text.audited};
+   if(Number.isInteger(text.withComments)&&text.withComments>=0&&text.withComments<=people.length)publicReport.textCoverage.withComments=text.withComments;
   }
   if(report.aiUsage?.provider==='openai'&&report.aiUsage?.model==='gpt-4.1-mini'&&Number.isInteger(report.aiUsage.calls)&&report.aiUsage.calls>=0)publicReport.ai={provider:'openai',model:'gpt-4.1-mini',calls:report.aiUsage.calls};
   if(['comments_and_likes','available_likes'].includes(report.scopeMode)&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){

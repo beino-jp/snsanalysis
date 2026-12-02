@@ -11,7 +11,8 @@ it('reuses only the invariant schema for 1020 people while keeping each source p
 it('encodes only changed analysis fields and preserves all static retained source data in the database',()=>{
  const {row}=stoppedBoundaryFixture(),cp=row.checkpoint;
  for(const p of cp.profileInputs){p.biography='架空の公開本文'.repeat(250).slice(0,1500);}
+ (cp as any).qualityInputs={fixture:{sources:[{text:'IMMUTABLE_INPUT'}]}};(cp as any).qualityInput={username:'fixture',sources:[]};
  const before=JSON.stringify(cp),patch=analysisProgress(cp),serialized=JSON.stringify(patch);
- expect(serialized.length).toBeLessThan(before.length/2);for(const key of ['profileInputs','names','runs','comments','likers','profileJournal','profileContinuation'])expect(patch).not.toHaveProperty(key);
+ expect(serialized.length).toBeLessThan(before.length/2);for(const key of ['profileInputs','names','runs','comments','likers','profileJournal','profileContinuation','qualityInputs','qualityInput'])expect(patch).not.toHaveProperty(key);
  expect(patch.audience.people).toHaveLength(523);expect(patch.campaign.people).toHaveLength(523);expect(JSON.stringify(cp)).toBe(before);
 });
