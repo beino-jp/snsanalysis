@@ -80,7 +80,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
   return()=>{after();window.removeEventListener('beforeprint',before);window.removeEventListener('afterprint',after);};
  },[]);
  const [selection,setSelection]=useState<'all'|'likes'|'comments'>('all');
- const [featureSelection,setFeatureSelection]=useState<'matched'|'all'>('matched');
+ const [featureSelection,setFeatureSelection]=useState<'matched'|'all'>('all');
  const scope=report.cohorts&&selection!=='all'?selection:'all';
  const data=scope==='all'?report:report.cohorts![scope],total=data.analyzedPeople;
  const allFeaturesLabel=scope==='likes'?'いいねした人全体':scope==='comments'?'コメントした人全体':'反応した人全体';
