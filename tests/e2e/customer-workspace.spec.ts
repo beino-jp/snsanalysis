@@ -238,10 +238,13 @@ for(const width of [1440,375])test(`campaign matches and general interests keep 
  const result=page.getByRole('region',{name:'分析結果'}),outcome=result.getByRole('region',{name:'今回のPRで確認できたこと'}),features=result.getByRole('region',{name:'選択した人の特徴'}),options=result.getByRole('group',{name:'特徴を見る人を選ぶ'});
  await expect(outcome).toContainText('1,009人中 41人');await expect(result.getByRole('heading',{name:'案件に接点がある41人の特徴'})).toBeVisible();
  await result.getByText('人数の数え方を見る',{exact:true}).click();await expect(result.getByLabel('対象人数の計算')).toBeVisible();await expect(result.getByLabel('対象人数の計算')).toContainText('いいね1,000人 ＋ コメント15人 − 重複6人 ＝ 全員1,009人');
+ const benchmark=features.getByRole('region',{name:'同じ趣味を持つ層の参考分布'});
+ await expect(benchmark).toContainText('集計に使えた人は 24人');
  await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('41人中 24人');await expect(features).not.toContainText('1,009人中 164人');
  await expect(features.getByRole('region',{name:'性別',exact:true})).toContainText('不明 40人');
  await page.screenshot({path:`test-results/matched-features-${width}.png`,fullPage:true});
  await options.getByRole('button',{name:/反応した人全体.*1,009人/}).click();
+ await expect(benchmark).toContainText('集計に使えた人は 164人');
  await expect(result.getByRole('heading',{name:'参考：反応した人全体の特徴'})).toBeVisible();await expect(features.getByLabel('趣味・関心の確認人数')).toContainText('1,009人中 164人');
  await expect(features).toContainText('趣味・関心が分かった人数は、案件に合う人数を示すものではありません');await expect(outcome).toContainText('1,009人中 41人');
  await page.screenshot({path:`test-results/general-features-${width}.png`,fullPage:true});

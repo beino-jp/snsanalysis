@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Heart,MessageCircle,Compass,Target,ArrowDown,Printer,ArrowUpRight} from 'lucide-react';
 import type {LiveView} from '../server/live/view';
+import InterestBenchmark from './interest-benchmark';
 import {campaignFitScore} from '../domain/campaign-score';
 type Report=NonNullable<LiveView['report']>;
 type Campaign=NonNullable<Report['campaign']>;
@@ -131,6 +132,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
    <p className="form-hint">記述がない項目は不明です。名前や写真から推測していません。確認できた人だけの属性を、対象全体の傾向としては扱いません。</p>
    {features.genderAge&&<details className="live-demographic-cross"><summary>性別 × 年代の内訳を見る</summary><div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>性別</th>{ages.map(age=><th key={age}>{age}</th>)}</tr></thead><tbody>{['女性','男性','不明'].map(gender=><tr key={gender}><th scope="row">{gender}</th>{ages.map(age=><td key={age}>{number(features.genderAge!.find(cell=>cell.gender===gender&&cell.age===age)?.count??0)}人</td>)}</tr>)}</tbody></table></div></details>}
   </section>
+  {features.interestBenchmark&&<InterestBenchmark data={features.interestBenchmark} total={featureTotal}/>}
   <section className="live-interests" aria-label="反応した人の主な関心"><div className="live-interest-heading"><Compass size={21}/><h3>{focused?'この人たちの普段の趣味・関心':'全体の参考情報：普段の趣味・関心'}</h3></div>
    <p aria-label="趣味・関心の確認人数">{features.interestPeople>0?<><strong>{number(featureTotal)}人中 {number(features.interestPeople)}人</strong> の公開情報から、趣味・関心を確認しました。</>:<>関心を判断できる公開情報は見つかりませんでした。</>}</p>
    {featureTotal>features.interestPeople&&<p className="form-hint">{number(featureTotal-features.interestPeople)}人は、公開情報だけでは判断できません。</p>}
