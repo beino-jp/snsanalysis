@@ -8,7 +8,7 @@ import {recoverablePreflight} from './recovery-state';
 import {profileQuotaCandidate} from './profile-quota-resume';
 import {likesRecoveryPreview} from './likes-recovery';
 const list=(value:unknown):any[]=>Array.isArray(value)?value:[];
-const state=(value:unknown)=>['queued','acquiring','profiles','analyzing','completed','manual_check_required','budget_stopped'].includes(String(value))?String(value):'unknown';
+const state=(value:unknown)=>['queued','acquiring','profiles','analyzing','completed','cancelling','cancelled','cancel_check_required','manual_check_required','budget_stopped'].includes(String(value))?String(value):'unknown';
 const count=(value:unknown,max=1020)=>Number.isInteger(value)&&Number(value)>=0&&Number(value)<=max?Number(value):null;
 const amount=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:null;
 function runSnapshot(run:any,index:number){

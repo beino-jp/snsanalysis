@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 import {aiRemainingEstimate,AI_RETRY_OUTPUT_TOKENS} from './ai-budget';
 import {EXPANDED_AI_OUTPUT_TOKENS} from './estimate';
 import {promptTokenCeiling} from './token-budget';
-type Options={index:number;state:any;prompt:any;inputLimit:number;ceilingYen:number;firstOutputLimit?:number;save:()=>Promise<void>;intent:(key:string,fn:()=>Promise<void>)=>Promise<void>};
+type Options={index:number;state:any;prompt:any;inputLimit:number;ceilingYen:number;firstOutputLimit?:number;checkActive?:()=>Promise<void>;save:()=>Promise<void>;intent:(key:string,fn:()=>Promise<void>)=>Promise<void>};
 // Retry only a response whose usage is already known. Transport failures and
 // missing usage remain ambiguous paid operations and are never retried here.
 export async function personAi(options:Options){
@@ -23,6 +23,7 @@ export async function personAi(options:Options){
   let response:any;
   const call=async()=>{
    const ai=new OpenAI({apiKey:process.env.OPENAI_API_KEY,maxRetries:0,timeout:60000});
+   await options.checkActive?.();
    response=await ai.chat.completions.create({model:'gpt-4.1-mini',store:false,max_completion_tokens:limit,temperature:0,...prompt.formatted});
    const choice=response.choices?.[0];
    const content=choice?.message.content??null,contentValid=validAiText(content);

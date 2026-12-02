@@ -23,6 +23,20 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
  const [loading,setLoading]=useState(true),[historyError,setHistoryError]=useState(''),[startUncertain,setStartUncertain]=useState(false);
  const [startNotice,setStartNotice]=useState(''),[awaitingHistory,setAwaitingHistory]=useState(false);
+ const [stopping,setStopping]=useState('');
+ const [stopError,setStopError]=useState<{id:string;message:string}|null>(null);
+ async function cancelAnalysis(id:string){
+  if(stopping)return;
+  setStopping(id);setStopError(null);
+  try{
+   await request('/api/live-analyses/'+id+'/cancel',{});
+  }catch(error){
+   setStopError({id,message:(error as Error).message});
+  }finally{
+   await load(true);
+   setStopping('');
+  }
+ }
  const key=useRef<string|null>(null),history=useRef<HTMLElement>(null),starting=useRef(false);
  const pendingStart=useRef<LiveView|null>(null);
  const mounted=useRef(false),loadingHistory=useRef(false),loadSequence=useRef(0),controller=useRef<AbortController|null>(null);
@@ -106,6 +120,11 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      {(!current.report||current.status!=='completed')&&<p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>}
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
+     {['queued','acquiring','profiles','analyzing'].includes(current.status)&&<div>
+      <button type="button" className="btn" disabled={!!stopping} onClick={()=>void cancelAnalysis(current.id)}>{stopping===current.id?'停止を受け付けています…':'分析を停止する'}</button>
+      <p className="form-hint">停止すると、以降の取得とAI判定を中止します。</p>
+     </div>}
+     {stopError?.id===current.id&&<p role="alert" className="error">{stopError?.message}</p>}
      {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} url={current.url} createdAt={current.createdAt}/>}
     </>}
    </section>

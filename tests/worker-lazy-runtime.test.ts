@@ -24,7 +24,7 @@ beforeAll(async()=>{
   plugin.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:args.path==='workers'?'export class WorkflowEntrypoint {constructor(ctx,env){this.env=env;}}':'export default {fetch(){return new Response("fixture");}};',loader:'js'}));
   plugin.onLoad({filter:/(?:\.open-next\/worker\.js|src\/server\/db\.ts|src\/server\/live\/pipeline\.ts|src\/worker\/(?:cloudflare-mock|retention)\.ts)$/},async args=>{
    if(args.path.endsWith('/.open-next/worker.js'))return {contents:'export default {fetch(){return new Response("fixture");}};',loader:'js'};
-   if(args.path.endsWith('/server/db.ts'))return {contents:'export const withDatabaseUrl=(url,fn)=>fn();export const query=async()=>[];',loader:'js'};
+   if(args.path.endsWith('/server/db.ts'))return {contents:'export const withDatabaseUrl=(url,fn)=>fn();export const query=async()=>[];export const transaction=async fn=>fn(query);',loader:'js'};
    const key=args.path.endsWith('/pipeline.ts')?'live':args.path.endsWith('/retention.ts')?'cleanup':'mock';
    const prefix=`globalThis.trace??={imports:[],stages:[],mock:0,cleanup:0};globalThis.trace.imports.push('${key}');`;
    const body=key==='live'?`export const liveCheckpoint=async()=>({status:'completed',checkpoint:{names:[],executionVersion:2}});export const runLiveStage=async(id,stage)=>{globalThis.trace.stages.push(stage);};export const stopLive=async()=>{throw Error('UNEXPECTED_STOP');};`:key==='cleanup'?`export const cleanupExpired=async()=>{globalThis.trace.cleanup++;};`:`export const runMockStep=async()=>{globalThis.trace.mock++;return 'completed';};`;

@@ -154,7 +154,7 @@ export function summarize(items, key) {
     ).size,
   };
 }
-export async function executeProbe(client, plan, journal, save, onItems) {
+export async function executeProbe(client, plan, journal, save, onItems, checkActive = async () => {}) {
   if (
     plan.maxChargeUsd * plan.conversionCeiling * plan.feesMultiplier >
     plan.budgetYen
@@ -183,6 +183,14 @@ export async function executeProbe(client, plan, journal, save, onItems) {
     };
     journal.runs.push(entry);
     await save();
+    try {
+      await checkActive();
+    } catch (error) {
+      // No start was sent. Discard only this unsent intent before unwinding.
+      journal.runs.pop();
+      await save();
+      throw error;
+    }
     // Start is intentionally not retried. An ambiguous network failure requires console inspection.
     let run;
     try {
@@ -203,6 +211,7 @@ export async function executeProbe(client, plan, journal, save, onItems) {
         !["SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"].includes(run.status) &&
         Date.now() < deadline
       ) {
+        await checkActive();
         run = await readApify(()=>client.run(run.id).waitForFinish({ waitSecs: 10 }));
         if (!run) throw Error("実行状態を確認できません");
       }
@@ -279,6 +288,8 @@ export async function executeProbe(client, plan, journal, save, onItems) {
             )
           )
             throw Error("停止未確認");
+          if (entry.phase === 'waiting' && Number.isFinite(stopped.usageTotalUsd) && stopped.usageTotalUsd >= 0)
+            entry.costUsd = stopped.usageTotalUsd;
           for (const [store, id] of [
             ["dataset", stopped.defaultDatasetId],
             ["keyValueStore", stopped.defaultKeyValueStoreId],
