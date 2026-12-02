@@ -51,6 +51,17 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
   return()=>{mounted.current=false;clearInterval(timer);controller.current?.abort();loadingHistory.current=false;loadSequence.current++;};
  },[load]);
  const current=rows.find(row=>row.id===selected)??rows[0];
+ const reviewId=current?.status==='completed'&&current.hasDemographicReview?current.id:null;
+ const [review,setReview]=useState<{id:string;report:LiveView['report'];failed?:boolean}|null>(null);
+ useEffect(()=>{
+  if(!reviewId)return;
+  const abort=new AbortController();
+  request<LiveView>(`/api/live-analyses/${encodeURIComponent(reviewId)}/demographics`,undefined,abort.signal)
+   .then(data=>{if(!abort.signal.aborted&&data.id===reviewId)setReview({id:reviewId,report:data.report});})
+   .catch(()=>{if(!abort.signal.aborted)setReview({id:reviewId,report:null,failed:true});});
+  return ()=>abort.abort();
+ },[reviewId]);
+ const reviewed=reviewId&&review?.id===reviewId?review:null;
  async function start(event:React.FormEvent){
   event.preventDefault();if(starting.current||startUncertain||pendingStart.current)return;
   starting.current=true;setBusy(true);setError('');setStartNotice('利用枠と分析の受付状況を確認しています…');let submitted=false;
@@ -113,7 +124,8 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
      <p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
-     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} url={current.url} createdAt={current.createdAt}/>}
+     {reviewId&&(!reviewed||reviewed.failed)&&<p className="form-hint" role="status">{reviewed?.failed?'保存時の集計を表示しています。最新の性別・年代の集計を読み込めませんでした。':'保存された公開記述から性別・年代の集計を確認しています。'}</p>}
+     {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={reviewed?.report??current.report} url={current.url} createdAt={current.createdAt}/>}
     </>}
    </section>
    <p className="analysis-footer-note">公開されている本人の記述をもとに集計します。非公開の情報や、根拠のない属性は推測しません。</p>

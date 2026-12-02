@@ -4030,3 +4030,5 @@ label input,
 .report-source-coverage>div{display:block}
 .report-source-coverage small{display:block;margin-top:6px}
 @media(max-width:600px){.report-source-coverage{grid-template-columns:1fr}.report-source-coverage dd{margin-top:6px}}
+
+.live-fit-points .score-withheld{font-size:1.65rem;font-weight:700;color:#405975}

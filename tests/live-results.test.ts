@@ -54,15 +54,15 @@ it('never turns an all-unknown campaign, a zero-match result or an empty cohort 
  for(const total of [0,1009]){
   const report={...source,analyzedPeople:total,campaign:{...source.campaign!,analyzedPeople:total,matchedPeople:0,unknownPeople:total,criteria:source.campaign!.criteria.map(c=>({...c,matched:0,notMatched:0,unknown:total}))}};
   const html=renderToStaticMarkup(createElement(LiveResults,{report}));
-  expect(html).toContain('案件との接点を判断する材料が不足');expect(html).toContain('PRの失敗を意味するものではありません');expect(html).not.toMatch(/NaN|Infinity/);expect(html).toContain('<strong>—</strong><span> / 100点</span>');
+  expect(html).toContain('案件との接点を判断する材料が不足');expect(html).toContain('PRの失敗を意味するものではありません');expect(html).not.toMatch(/NaN|Infinity/);expect(html).toContain('採点保留');
  }
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,campaign:{...source.campaign!,matchedPeople:0,unknownPeople:500}}}));
  expect(html).toContain('今回確認できた範囲では、案件との接点は見つかりません');expect(html).toContain('不関心と扱いません');
 });
 it('places a known-only score beside sparse evidence coverage and discloses its method',()=>{
  const html=renderToStaticMarkup(createElement(LiveResults,{report:prOutcomeFixture().report!}));
- expect(html).toContain('案件適合スコア');expect(html).toContain('<strong>100</strong><span> / 100点</span>');
- expect(html).toContain('参考スコア');expect(html).toContain('情報の充足度 <strong>0.8%</strong>');
+ expect(html).toContain('案件適合スコア');expect(html).not.toContain(' / 100点');
+ expect(html).toContain('採点保留');expect(html).toContain('情報の充足度 <strong>0.8%</strong>');
  expect(html).toContain('1,009人 × 3条件');expect(html).toContain('25 / 3,027項目');
  expect(html).toContain('同じ重みで平均');expect(html).toContain('統計的な信頼度ではありません');
  expect(html.indexOf('案件適合スコア')).toBeLessThan(html.indexOf('案件条件との接点を19人'));
@@ -76,7 +76,7 @@ it('explains a bounded collection separately from the post count without inventi
 it('presents a report with next actions and evidence proportions while qualifying a sparse low score',()=>{
  const source=prOutcomeFixture().report!,campaign={...source.campaign!,unknownPeople:850,criteria:source.campaign!.criteria.map(c=>({...c,notMatched:c.matched*9,unknown:1009-c.matched*10}))};
  const html=renderToStaticMarkup(createElement(LiveResults,{report:{...source,campaign},createdAt:'2026-12-01T09:52:11Z',url:'https://www.instagram.com/p/FIXTURE_ONLY/'}));
- expect(html).toContain('PRマーケティングレポート');expect(html).toContain('印刷・PDF保存');expect(html).toContain('次の施策のヒント');expect(html).toContain('情報が限られるため、総合評価は参考値');expect(html).not.toContain('案件との適合度が低い');
+ expect(html).toContain('PRマーケティングレポート');expect(html).toContain('印刷・PDF保存');expect(html).toContain('次の施策のヒント');expect(html).toContain('総合評価に必要な情報が不足');expect(html).not.toContain('案件との適合度が低い');
  expect(html).toContain('接点あり8人、条件と異なる72人、判断できない929人');expect(html).toContain('入力した本文量の詳しい記録がありません');expect(html).toContain('2026/12/1 18:52:11');
  expect(html).not.toMatch(/円|USD|ceilingYen|costUsd/);
 });

@@ -11,6 +11,17 @@ function normalizedDisplay(text:string){
  const kept=units.filter((_,i)=>!removed.has(i)),normalized=kept.map(u=>u.char).join('');
  return {normalized,original:(part:string)=>{const at=normalized.indexOf(part);return at<0?'':text.slice(kept[at].start,kept[at+part.length-1].end);}};
 }
+// Treat a complete self-description as one unit. This also keeps third-party
+// or negating text from becoming an isolated age/gender token at a separator.
+function profileStatement(text:string){
+ const labelled=text.replace(/^【(年齢|性別|生年月日)】\s*/u,'$1:');
+ const separated=labelled.replace(/^([^()]+)\(([^()]+)\)$/u,'$1/$2');
+ const pair=/^((?:[1-9]0代(?:前半|後半)?|\d{1,3}[歳才]))\s*[/・／]\s*(女性|男性)(?:です)?$/u.exec(separated);
+ if(pair)return pair[1]+pair[2];
+ const reverse=/^(女性|男性)\s*[/・／]\s*([1-9]0代(?:前半|後半)?|\d{1,3}[歳才])(?:です)?$/u.exec(separated);
+ if(reverse)return reverse[2]+reverse[1];
+ return labelled;
+}
 const parts=(text:string)=>text.split(/[。\n;；|｜、,]|\.(?=\s|$)/u).map(p=>p.trim().replace(/^[（(]([^()（）]+)[）)]$/u,'$1')).filter(Boolean);
 const thirdParty=/(?:娘|息子|子供|子ども|夫|妻|彼女|友人|犬|猫|ペット|お客様|向け|募集|対象|限定|専用|daughter|\bson\b|wife|husband|client|customer|\b(?:pet|dog|cat)s?\b)/iu;
 const ownPrefix=/^(?:私は|わたしは|僕は|ぼくは|自分は|性別\s*[:：]|年齢\s*[:：]|生年月日\s*[:：]|誕生日\s*[:：]|生年\s*[:：]|I\s+am\s+|I['’]m\s+|gender\s*:\s*|age\s*:\s*|DOB\s*:\s*)\s*/iu;
@@ -21,7 +32,7 @@ export function displaySelfDescription(value:unknown){
  return value.slice(0,300).split(/[|｜・\n]|\s+\/\s+/u).flatMap(group=>thirdParty.test(digits(group))?[]:group.split(/[()（）【】]/u)).map(t=>{
   const text=t.trim(),{normalized,original}=normalizedDisplay(text);
   if(text.length>100||thirdParty.test(normalized))return '';
-  if(note.test(normalized))return text;
+  if(note.test(normalized)||note.test(profileStatement(normalized)))return text;
   const statement=selfStatement(normalized);
   if(note.test(statement)&&normalized.includes(statement))return original(statement);
   // A role does not establish age/gender. Only retain the age explicitly written
@@ -53,6 +64,21 @@ const years=(birth:Day,ref:Day)=>ref.y-birth.y-(ref.m<birth.m||ref.m===birth.m&&
 const band=(n:number):AudiencePerson['age']['value']=>n<10||n>120?'不明':n>=60?'60代以上':`${Math.floor(n/10)*10}代` as AudiencePerson['age']['value'];
 const bands=(low:number,high:number)=>new Set(Array.from({length:Math.max(0,Math.min(121,high-low+1))},(_,i)=>band(low+i)));
 function ageValues(text:string,source:SelfSource,ref:Day|null,birthHint:boolean,ageHint=false){
+ // A Japanese era birth year is explicit but, without month/day, may span two age bands.
+ const era=/^(昭和|平成|令和)(元|\d{1,2})年(?:生まれ|生)(?:です)?$/u.exec(text);
+ if(era){
+  const n=era[2]==='元'?1:Number(era[2]);
+  const [base,max]=era[1]==='昭和'?[1925,64]:era[1]==='平成'?[1988,31]:[2018,99];
+  if(n<1||n>max||!ref)return new Set(['不明']);
+  return bands(ref.y-(base+n)-1,ref.y-(base+n));
+ }
+ const bornMonth=/^(\d{4})年(\d{1,2})月(?:生まれ|生)(?:です)?$/u.exec(text);
+ if(bornMonth){
+  const y=Number(bornMonth[1]),m=Number(bornMonth[2]);
+  if(!ref||m<1||m>12)return new Set(['不明']);
+  const last=new Date(Date.UTC(y,m,0)).getUTCDate();
+  return bands(years({y,m,d:last},ref),years({y,m,d:1},ref));
+ }
  const birthDate=text.replace(/^(\d{4})年(\d{1,2})月(\d{1,2})日$/u,'$1/$2/$3');
  const born=/^(\d{4})(?:年(?:(\d{1,2})月(\d{1,2})日)?)(?:生まれ|生)(?:です)?$/u.exec(text)
   ??/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:生まれ|生)(?:です)?$/u.exec(text)
@@ -64,7 +90,7 @@ function ageValues(text:string,source:SelfSource,ref:Day|null,birthHint:boolean,
   return bands(ref.y-y-1,ref.y-y);
  }
  const decade=/^([1-9]0)代(前半|後半)?(?:の)?(?:女性|男性)?(?:です)?$/u.exec(text);
- const exact=/^(?:a\s+)?(?:女性|男性)?\s*(\d{1,3})(?:[歳才]|\s+years?\s+old|[- ]year[- ]old)(?:の)?\s*(?:女性|男性|woman|man|female|male)?(?:です|だよ|だ|になりました|になった)?[.!！]?$/iu.exec(text)
+ const exact=/^(?:a\s+)?(?:女性|男性)?\s*(\d{1,3})(?:[歳才]|\s*y\/o|\s+years?\s+old|[- ]year[- ]old)(?:の)?\s*(?:女性|男性|woman|man|female|male)?(?:です|だよ|だ|になりました|になった)?[.!！]?$/iu.exec(text)
   ??(ageHint?/^(\d{1,3})$/u.exec(text):null);
  if(!decade&&!exact)return null;
  const at=source.field==='post'||source.field==='comment'?date(source.publishedAt):ref;
@@ -96,9 +122,15 @@ export function applySelfDescription(person:AudiencePerson,sources:SelfSource[],
  for(const source of sources)for(const quote of parts(source.text)){
   if(person.status==='private'&&source.field==='post')continue;
   if(quote.length>500)continue;
-  const normalized=normalizedText(quote),prefix=ownPrefix.exec(normalized),own=!!prefix;
+  const normalized=profileStatement(normalizedText(quote)),prefix=ownPrefix.exec(normalized),own=!!prefix;
   if((source.field==='post'||source.field==='comment')&&!own||thirdParty.test(normalized)||/(?:では(?:ありません|ない|なく)|じゃ(?:ありません|ない)|かもしれ(?:ない|ません)|らしい)/u.test(normalized))continue;
-  const text=selfStatement(normalized.replace(ownPrefix,'').trim());
+  let text=profileStatement(normalized.replace(ownPrefix,'').trim());
+  // Explicit gender/age labels commonly used in Japanese and English bios.
+  text=text.replace(/^(?:満)(\d{1,3}[歳才])/u,'$1')
+   .replace(/^((?:[1-9]0代(?:前半|後半)?|\d{1,3}[歳才])の?)(女子|男子)(です)?$/u,(_,age,gender,end)=>age+(gender==='女子'?'女性':'男性')+(end??''))
+   .replace(/^in my ([1-9]0)s$/iu,'$1代');
+  if(own)text=text.replace(/^(?:現在|今年の誕生日で|今日で|先日)(\d{1,3}[歳才](?:になりました|です)?)$/u,'$1');
+  text=selfStatement(text);
   const gender=genderValue(text,own);if(gender)genders.push({values:new Set([gender]),quote});
   const age=ageValues(text,source,ref,!!prefix&&/生年|誕生日|DOB/iu.test(prefix[0]),!!prefix&&/年齢|age/iu.test(prefix[0]));if(age)ages.push({values:age,quote});
  }

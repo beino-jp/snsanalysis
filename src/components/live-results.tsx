@@ -42,7 +42,7 @@ function AcquisitionScope({report}:{report:Report}){
 function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:number}){
  const evaluated=campaign?.basis==='ai',matched=campaign?.matchedPeople??0,unknown=campaign?.unknownPeople??total;
  const fit=campaign?.analyzedPeople===total?campaignFitScore(campaign):null,score=fit?.score??null;
- const fitLabel=score===null?'採点できる情報が不足しています':fit?.reference?'情報が限られるため、総合評価は参考値です':score>=80?'確認できた情報では、案件との適合度が高い':score>=50?'確認できた情報では、一部の条件に適合しています':'確認できた情報では、案件との適合度が低い';
+ const fitLabel=score===null?'総合評価に必要な情報が不足しています':score>=80?'確認できた情報では、案件との適合度が高い':score>=50?'確認できた情報では、一部の条件に適合しています':'確認できた情報では、案件との適合度が低い';
  const strongest=campaign?.criteria.filter(c=>c.matched>0).sort((a,b)=>b.matched-a.matched)[0];
  const leastKnown=campaign?.criteria.filter(c=>c.unknown>0).sort((a,b)=>b.unknown-a.unknown)[0];
  const title=!evaluated?'この結果には案件別の評価がありません':matched>0?`案件条件との接点を${number(matched)}人に確認しました`:unknown===total?'案件との接点を判断する材料が不足しています':'今回確認できた範囲では、案件との接点は見つかりませんでした';
@@ -50,10 +50,10 @@ function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:num
   <div className="live-result-heading"><h3><Target size={20}/>今回のPRで確認できたこと</h3><span className="live-outcome-badge">{evaluated?'案件要件に沿った分析':'案件別評価は未実施'}</span></div>
   <p className="report-section-kicker">01 / 総合サマリー</p>
   {evaluated&&<section className="live-fit-summary" aria-label="案件適合スコア">
-   <div className="live-fit-points"><h4>案件適合スコア</h4><p><strong>{score===null?'—':score}</strong><span> / 100点</span></p><span className="live-fit-status">{score===null?'採点保留':fit?.reference?'参考スコア':'確認情報に基づく評価'}</span></div>
-   <div className="live-fit-explanation"><strong>{fitLabel}</strong><p>{fit?.reference&&score!==null?'判断材料が限られるため、この点数だけでPRの良し悪しは決められません。':'不明は採点から除外しています。来場・購買の成果を示す点数ではありません。'}{score===100&&' 100点でも、調べた全員が案件に合うという意味ではありません。'}</p>
+   <div className="live-fit-points"><h4>案件適合スコア</h4>{score===null?<p className="score-withheld">採点保留</p>:<p><strong>{score}</strong><span> / 100点</span></p>}</div>
+   <div className="live-fit-explanation"><strong>{fitLabel}</strong><p>{score===null?'すべての条件で、対象者の半数以上かつ30人以上を判断できたときに点数を表示します。':'各条件で判断できた人のうち、案件に合う人の割合を同じ重みで平均しています。'}</p>
     <div className="live-fit-coverage"><span>情報の充足度 <strong>{fit?`${fit.coverage.toFixed(1)}%`:'—'}</strong></span>{fit&&<progress max="100" value={fit.coverage} aria-label="案件条件を判断できた割合"/>}<small>{fit?`${number(total)}人 × ${fit.totalCriteria}条件のうち、判断できたのは${number(fit.determined)} / ${number(fit.possible)}項目`:'採点に必要な条件別データを確認できません。'}</small></div>
-    {fit&&<p className="form-hint">採点できた条件：{fit.scoredCriteria} / {fit.totalCriteria}。{fit.scoredCriteria<fit.totalCriteria?'未採点の条件があるため、案件全体の適合は未確定です。':'各条件を同じ重みで評価しています。'}</p>}
+    {fit&&<p className="form-hint">1人以上を判断できた条件：{fit.scoredCriteria} / {fit.totalCriteria}。{fit.scoredCriteria<fit.totalCriteria?'未採点の条件があるため、案件全体の適合は未確定です。':'各条件を同じ重みで評価しています。'}</p>}
    </div>
   </section>}
   <h4>{title}</h4>
@@ -61,19 +61,19 @@ function CampaignOutcome({campaign,total}:{campaign:Campaign|undefined;total:num
   {evaluated&&<div className="live-outcome-evidence"><span>案件との接点あり <strong>{number(matched)}人</strong><small>対象{number(total)}人の{ratio(matched,total)}</small></span><span>すべての条件が判断できない <strong>{number(unknown)}人</strong><small>情報不足を不関心と扱いません</small></span></div>}
   <div className="live-pr-reading"><strong>この結果の使い方</strong><p>{evaluated&&matched>0?'接点が見つかった条件を、次回のPRで届けたい層や訴求を考える材料にできます。':'公開情報だけで評価しきれないため、この結果だけでPRの良し悪しを決めないでください。'} 来場・購買・問い合わせなどの実績は未取得です。PR全体の成果は、それらの実績と合わせて判断します。</p></div>
   {campaign&&<>
-   {evaluated?<><div className="report-section-title"><h4>条件ごとの評価</h4><span>人数の分母：{number(total)}人</span></div><div className="live-outcome-criteria" aria-label="案件条件別の反応">{campaign.criteria.map(c=><section key={c.id}>
+   {evaluated?<><div className="report-section-title"><h4>条件ごとの評価</h4><span>人数の分母：{number(total)}人</span></div><div className="live-outcome-criteria" aria-label="案件条件別の反応">{campaign.criteria.map(c=>{const conditionScore=fit?.criteria.find(s=>s.id===c.id)?.score;return <section key={c.id}>
     <h4>{c.label}</h4><p>{c.requirement}</p>{c.displayNote&&<p className="form-hint">{c.displayNote}</p>}<div><span>接点を確認</span><strong>{number(c.matched)}<small>人</small></strong></div>
-    <p className="live-criterion-score">条件の適合度 <strong>{fit?.criteria.find(s=>s.id===c.id)?.score??'—'}</strong> / 100点<small>判断できた{number(c.matched+c.notMatched)}人で計算。不明は除外</small></p>
+    <p className="live-criterion-score">{conditionScore!=null?<>条件の適合度 <strong>{conditionScore}</strong> / 100点</>:<>条件の採点は保留</>}<small>判断できた人数：{number(c.matched+c.notMatched)} / {number(total)}人</small></p>
     <div className="report-evidence-bar" role="img" aria-label={`接点あり${number(c.matched)}人、条件と異なる${number(c.notMatched)}人、判断できない${number(c.unknown)}人`}><span className="is-match" style={{width:`${total?c.matched/total*100:0}%`}}/><span className="is-different" style={{width:`${total?c.notMatched/total*100:0}%`}}/><span className="is-unknown" style={{width:`${total?c.unknown/total*100:0}%`}}/></div>
     <ul className="report-evidence-legend"><li><i className="is-match"/>接点あり <strong>{number(c.matched)}人</strong></li><li><i className="is-different"/>条件と異なる <strong>{number(c.notMatched)}人</strong></li><li><i className="is-unknown"/>判断できない <strong>{number(c.unknown)}人</strong></li></ul>
     <small>対象{number(total)}人の{ratio(c.matched,total)} ・ 判断できない{number(c.unknown)}人</small>
-   </section>)}</div></>:null}
+   </section>;})}</div></>:null}
    {evaluated&&<section className="report-next-actions" aria-label="次の施策のヒント"><div className="report-section-title"><h4><ArrowUpRight size={18}/>次の施策のヒント</h4><span>保存済みの結果から整理</span></div><div>
     <article><span>訴求を考える材料</span><h5>{strongest?`「${strongest.label}」との接点を活用`:'届けたい層を確認する材料を増やす'}</h5><p>{strongest?`この条件の公開記述を${number(strongest.matched)}人に確認しました。次回はこの層を意識した表現やクリエイティブを比較する候補です。`:'今回の公開情報では接点を確認できていません。関心がないと決めず、本人の体験や希望が分かる反応も合わせて確認します。'}</p></article>
     <article><span>判断材料を補う</span><h5>{leastKnown?`「${leastKnown.label}」は判断を保留`:'実際の成果と合わせて評価'}</h5><p>{leastKnown?`${number(leastKnown.unknown)}人はこの条件を判断できません。次回は、条件に関する質問や体験のコメントを募ると、公開プロフィールだけでは分からない接点を確認する材料になります。`:'来場・購入・問い合わせなどの実績と合わせて、今回のPRの成果を判断します。'}</p></article>
    </div><p className="form-hint">条件別の人数には重複があります。提案は施策の候補であり、効果を保証するものではありません。</p></section>}
    <details className="live-campaign-detail"><summary>{evaluated?'条件ごとの判定・案件の要件を見る':'保存済み情報と案件の要件を見る'}</summary>
-    {evaluated&&<div className="live-score-method"><h4>スコアの計算方法</h4><p>各条件の点数 ＝ 接点あり ÷（接点あり ＋ 条件と異なる）× 100。採点できた条件の点数を同じ重みで平均し、最後に四捨五入します。全員が不明の条件は採点せず、条件数を明記します。</p><p>情報の充足度 ＝ 判断できた条件別の項目数 ÷（対象人数 × 条件数）。不明を不適合として減点せず、情報量として別に表示します。充足度50%未満・未採点の条件あり・判断できた人が30人未満のいずれかの場合は「参考スコア」です。これは表示上の目安で、統計的な信頼度ではありません。</p><p>独自の指標です。選択中の分析対象についての評価であり、反応した人全体や売上への換算はしません。</p></div>}
+    {evaluated&&<div className="live-score-method"><h4>スコアの計算方法</h4><p>各条件の点数 ＝ 接点あり ÷（接点あり ＋ 条件と異なる）× 100。条件ごとの点数を同じ重みで平均し、最後に四捨五入します。全員が不明の条件は採点せず、条件数を明記します。</p><p>情報の充足度 ＝ 判断できた条件別の項目数 ÷（対象人数 × 条件数）。不明を不適合として減点せず、情報量として別に表示します。条件ごとに対象者の半数以上かつ30人以上を判断できた場合に採点し、全条件がそろった場合に総合点を表示します。これは表示上の目安で、統計的な信頼度ではありません。</p><p>独自の指標です。選択中の分析対象についての評価であり、反応した人全体や売上への換算はしません。</p></div>}
     <div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>案件の条件</th><th>接点あり</th><th>条件と異なる</th><th>判断できない</th></tr></thead><tbody>{campaign.criteria.map(c=><tr key={c.id}><th scope="row">{c.label}<small>{c.requirement}</small></th><td>{number(c.matched)}人</td><td>{number(c.notMatched)}人</td><td>{number(c.unknown)}人</td></tr>)}</tbody></table></div>
     <p className="form-hint">各条件は選択中の{number(total)}人を分母にしています。同じ人が複数の条件に合う場合があります。「接点あり」の合計人数では重複を除いています。</p>
     <h4>分析する案件の要件</h4><p className="live-brief-text">{campaign.brief}</p>
