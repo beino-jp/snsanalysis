@@ -1,6 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Link2,History,ArrowRight,RefreshCw,CheckCircle2,Users,Clock3} from 'lucide-react';
+import {Link2,History,ArrowRight,RefreshCw,Users} from 'lucide-react';
 import {ICE_CAMPAIGN_BRIEF} from '../domain/live-campaign';
 import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
@@ -18,7 +18,6 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise
  }catch(e){if(abort.signal.aborted&&!signal?.aborted)throw Error('通信の応答を確認できませんでした。「状態を更新」で履歴を確認してください。');throw e;}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
-const activeStatuses=new Set(['queued','acquiring','profiles','analyzing']);
 export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSize=1000,initialUrl='',initialBrief=''}:{enabled:boolean;historyOnly?:boolean;initialSampleSize?:200|1000;initialUrl?:string;initialBrief?:string}){
  const [url,setUrl]=useState(initialUrl),[brief,setBrief]=useState(initialBrief),[sampleSize,setSampleSize]=useState<200|1000>(initialSampleSize);
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
@@ -79,26 +78,20 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
    }else setError((e as Error).message);
   }finally{setBusy(false);starting.current=false;}
  }
- const completed=rows.filter(row=>row.status==='completed');
  return <AnalysisShell historyOnly={historyOnly}>
   <main className={`live-page ${historyOnly?'analysis-report-page':''}`}>
-   <div className="analysis-page-heading"><div><span className="analysis-eyebrow">INSTAGRAM ANALYTICS</span><h1>{historyOnly?'分析履歴':'投稿に反応した人を分析する'}</h1><p>{historyOnly?'これまでの分析と、公開情報から分かったことを振り返る。':'いいね・コメントをした人の公開情報から、反応の中身を見える化。'}</p></div>{historyOnly&&<a href="/analyze" className="btn primary"><Link2 size={18}/>新しい投稿を分析</a>}</div>
-   <div className={`analysis-overview ${historyOnly?'is-compact':''}`} aria-label="分析状況">
-    <div><span><History size={18}/>分析の履歴</span><strong>{loading?'—':rows.length}<small>件</small></strong></div>
-    <div><span><CheckCircle2 size={18}/>分析完了</span><strong>{loading?'—':completed.length}<small>件</small></strong></div>
-    <div><span><Clock3 size={18}/>処理中</span><strong>{loading?'—':rows.filter(row=>activeStatuses.has(row.status)).length}<small>件</small></strong></div>
-   </div>
+   <div className="analysis-page-heading"><div><h1>{historyOnly?'分析履歴':'投稿に反応した人を分析する'}</h1></div>{historyOnly&&<a href="/analyze" className="btn primary"><Link2 size={18}/>新しい投稿を分析</a>}</div>
    {!historyOnly&&!enabled&&<p className="demo-banner">実データ分析は準備中です。利用設定が完了すると、この画面から開始できます。保存済みの結果は確認できます。</p>}
    {!historyOnly&&<section className="panel live-card analysis-input-card">
-    <div className="analysis-section-heading"><span className="analysis-step-number"><Link2 size={20}/></span><div><h2>投稿と案件を登録</h2><p>投稿URLと広告案件の要件から、反応した人との接点を調べます。</p></div><span className="analysis-section-tag">Instagram</span></div>
+    <div className="analysis-section-heading"><span className="analysis-step-number"><Link2 size={20}/></span><div><h2>投稿と案件を登録</h2></div></div>
     <form onSubmit={start}>
      <label htmlFor="live-url">Instagramの公開投稿URL</label><div className="analysis-url-field"><Link2 size={19}/><input id="live-url" type="url" disabled={busy||startUncertain} required maxLength={500} value={url} placeholder="https://www.instagram.com/p/…/" onChange={event=>{setUrl(event.target.value);setError('');}}/></div>
-     <p className="form-hint">Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。末尾のパラメータは自動で除きます。プロフィールURLは対象外です。</p>
+     <p className="form-hint">Instagramのシェアからコピーした投稿URLを、そのまま貼り付けられます。</p>
      <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={5} maxLength={1500} required aria-describedby="campaign-help" disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="例：親子向けアイススケートイベントのPR。子育て中の人に届いたか確認したい。"/>
-     <p className="form-hint" id="campaign-help">商品・イベント名と、確認したいことだけでも分析できます。例：「旅行のPR」。届けたい人・期間・含めたい条件・除きたい条件が具体的なほど、照合する観点や基準も具体的になります。公開情報に根拠がない項目は不明として扱います。</p>
+     <p className="form-hint" id="campaign-help">商品・イベント名と、確認したいことだけでも分析できます。届けたい人や期間も書くと、条件ごとに詳しく確認できます。</p>
      <details className="analysis-brief-example"><summary>条件を詳しく書く記入例を見る</summary><p>{ICE_CAMPAIGN_BRIEF}</p></details>
      <label htmlFor="analysis-size">分析する人数</label><select id="analysis-size" value={sampleSize} disabled={busy||startUncertain||awaitingHistory} onChange={event=>setSampleSize(event.target.value==='200'?200:1000)}><option value="200">200人上限で小さく検証</option><option value="1000">いいね最大1,000人で分析</option></select>
-     <p className="analysis-scope-note">{sampleSize===200?'200人上限の検証です。いいね最大180人とコメント最大20件を取得します。重複・投稿者本人の除外や取得状況により、200人未満になる場合があります。':'取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。'}公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
+     <p className="analysis-scope-note">{sampleSize===200?'200人上限の検証です。いいね最大180人とコメント最大20件を取得します。重複・投稿者本人の除外や取得状況により、200人未満になる場合があります。':'取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。'}</p>
      <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<5}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':sampleSize===200?'200人上限で検証する':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
@@ -111,7 +104,7 @@ export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSiz
     {historyError&&<p className="error" role="alert">{historyError}</p>}
     {loading?<p className="analysis-empty">分析の履歴を読み込み中…</p>:!rows.length?!historyError&&<div className="analysis-empty"><span><Users size={30}/></span><h3>最初の投稿を分析してみましょう</h3><p>投稿URLを登録すると、分析の進み具合と結果がここに表示されます。</p>{historyOnly&&<a href="/analyze" className="btn primary">投稿を分析する<ArrowRight size={16}/></a>}</div>:<>
      <label htmlFor="live-history">表示する分析</label><select id="live-history" value={current.id} onChange={event=>setSelected(event.target.value)}>{rows.map(row=><option key={row.id} value={row.id}>{new Date(row.createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})} · {statusLabel(row.status)}</option>)}</select>
-     <p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>
+     {(!current.report||current.status!=='completed')&&<p className="live-url analysis-history-url"><a href={current.url} target="_blank" rel="noopener noreferrer">分析した投稿を開く ↗</a></p>}
      <AnalysisProgress status={current.status} error={current.error} progress={current.progress} profileProgress={current.profileProgress}/>
      {current.report&&current.status==='completed'&&<LiveResults key={current.id} report={current.report} url={current.url} createdAt={current.createdAt}/>}
     </>}

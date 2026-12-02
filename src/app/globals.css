@@ -4017,7 +4017,7 @@ label input,
  body,.analysis-workspace{display:block!important;background:white!important;color:#172e41!important}.analysis-sidebar,.analysis-topbar,.analysis-footer-note,.analysis-input-card,.analysis-start-form,#live-history,label[for=live-history],.analysis-history-url,.analysis-mobile-header,.analysis-page-heading,.analysis-overview,.analysis-section-heading,.analysis-result-controls,.analysis-refresh,.analysis-progress,.analysis-history-select,.report-print-button,.report-section-nav,.live-cohort-selection,.live-feature-options{display:none!important}
  .analysis-workspace .live-page,.analysis-workspace .live-card{margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;width:100%!important;max-width:none!important}
  .marketing-report{margin:0;padding:0;border:0}.marketing-report-header{padding-top:0}.marketing-report-header h3{font-size:22px}
- .marketing-report article,.marketing-report .live-outcome-criteria>section,.marketing-report .live-fit-summary,.marketing-report .live-distribution{break-inside:avoid}.marketing-report details>*{display:block!important}.marketing-report details>summary{font-weight:650;margin-bottom:8px}.marketing-report .live-pr-outcome,.marketing-report .live-audience-features,.marketing-report .live-feature-focus{border-color:#bfcbd5!important}
+ .marketing-report article,.marketing-report .live-outcome-criteria>section,.marketing-report .live-fit-summary,.marketing-report .live-distribution{break-inside:avoid}.marketing-report details:not([open]){display:none!important}.marketing-report details>summary{font-weight:650;margin-bottom:8px}.marketing-report .live-pr-outcome,.marketing-report .live-audience-features,.marketing-report .live-feature-focus{border-color:#bfcbd5!important}
  .marketing-report .live-outcome-criteria{grid-template-columns:repeat(3,minmax(0,1fr))}.marketing-report .report-evidence-bar,.marketing-report .report-evidence-legend i,.marketing-report progress{-webkit-print-color-adjust:exact;print-color-adjust:exact}.marketing-report .live-fit-points>p>strong{font-size:48px}.marketing-report a{color:inherit;text-decoration:none}
 }
 
@@ -4032,3 +4032,6 @@ label input,
 @media(max-width:600px){.report-source-coverage{grid-template-columns:1fr}.report-source-coverage dd{margin-top:6px}}
 
 .live-fit-points .score-withheld{font-size:1.65rem;font-weight:700;color:#405975}
+
+.report-score-line { margin: 16px 0; color: #36546a; font-size: 14px; line-height: 1.8; }
+.report-next-actions > h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }

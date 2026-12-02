@@ -58,13 +58,13 @@ it('shows aggregate retrieval gaps without treating unavailable users as private
  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]};
  const report={displayedLikes:100,displayedComments:2,commentRecords:2,uniqueCommenters:2,profileCoverage:{requested:2,received:1,unavailable:1,privateData:'MUST_NOT_EXPOSE'},audience:{people:['fixture_a','fixture_b'].map(username=>({username,status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}))}};
  const view=liveView({report});expect(view.report?.profileCoverage).toEqual({requested:2,received:1,unavailable:1});expect(view.report?.gender).toEqual({不明:2});expect(view.report?.privatePeople).toBe(0);
- const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).not.toContain('全体のプロフィール取得結果');expect(html).toContain('未取得');expect(html).not.toMatch(/MUST_NOT_EXPOSE|fixture_a/);
  expect(liveView({report:{...report,profileCoverage:{requested:2,received:2,unavailable:1}}}).report?.profileCoverage).toBeUndefined();
 });
 it('shows AI response gaps separately from profile retrieval and excludes raw retry details',()=>{
  const unknown={value:'不明',confidence:0,reason:'不足',evidence:[]},report={displayedLikes:100,displayedComments:1,commentRecords:1,uniqueCommenters:1,aiQuality:{retried:1,incomplete:1,refused:0,privateDetail:'PRIVATE_AI'},audience:{people:[{username:'private_fixture',status:'insufficient',gender:unknown,age:unknown,interests:[],description:''}]}};
  const view=liveView({report});expect(view.report?.aiQuality).toEqual({retried:1,incomplete:1,refused:0});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_AI|private_fixture/);
- const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).toContain('AIの有効な応答を確認できなかった');
+ const html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));expect(html).not.toContain('AIの有効な応答を確認できなかった');
  expect(liveView({report:{...report,aiQuality:{retried:1,incomplete:1,refused:2}}}).report?.aiQuality).toBeUndefined();
 });
 it('joins actual campaign matches to audience features instead of assuming they are interest-tagged people',()=>{
@@ -99,6 +99,6 @@ it('distinguishes near-complete profile retrieval from scarce demographic eviden
  const row=matchedAudienceRow(),total=row.report.audience.people.length;
  const enriched={...row,report:{...row.report,profileCoverage:{requested:total,received:total-1,unavailable:1},textCoverage:{version:1,total,unavailable:1,private:381,privateWithText:152,publicWithText:469,publicWithoutText:158,withPosts:447,withComments:10,budgetLimited:177,audited:627}}};
  const view=liveView(enriched),html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));
- expect(html).toContain('全体のプロフィール取得率');expect(html).toContain('99.9%');expect(html).toContain('プロフィールの公開本文を利用');expect(html).toContain('プロフィールの受信は、年齢や性別が分かることを意味しません');
+ expect(html).not.toMatch(/全体のプロフィール取得率|プロフィールの公開本文を利用|入力配分|文字数上限/);
  expect(html).not.toMatch(/PRIVATE|qualityReplay|USD|3000円/);
 });
