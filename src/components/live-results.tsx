@@ -8,23 +8,6 @@ type Report=NonNullable<LiveView['report']>;
 type Campaign=NonNullable<Report['campaign']>;
 const number=(value:number)=>value.toLocaleString('ja-JP');
 const ratio=(count:number,total:number)=>total?`${(count/total*100).toFixed(1)}%`:'—';
-const known=(counts:Record<string,number>)=>Object.entries(counts).reduce((sum,[label,count])=>sum+(label==='不明'?0:count),0);
-const ages=['10代','20代','30代','40代','50代','60代以上','不明'];
-
-function Distribution({title,counts,total}:{title:string;counts:Record<string,number>;total:number}){
- const entries=Object.entries(counts).filter(([label])=>label!=='不明').sort(([a],[b])=>title==='年代'?ages.indexOf(a)-ages.indexOf(b):a.localeCompare(b,'ja'));
- return <section className="live-distribution" aria-label={title}>
-  <div className="live-demographic-heading"><h4>{title}</h4><span>記述を確認 <strong>{number(known(counts))}</strong> / {number(total)}人</span></div>
-  <ul className="live-count-list">{entries.map(([label,count])=><li key={label}>
-   <span>{label}</span><span className="live-count-value"><strong>{number(count)}人</strong><small>{ratio(count,total)}</small></span>
-   <span className="live-count-bar" aria-hidden="true"><span style={{width:`${total?Math.min(100,count/total*100):0}%`}}/></span>
-  </li>)}</ul>
-  {total>0&&!entries.length&&<p className="form-hint">{title}を確認できる記述はありませんでした。</p>}
-  {counts['不明']>0&&<p className="live-demographic-unknown">不明 <strong>{number(counts['不明'])}人</strong><span>{ratio(counts['不明'],total)}</span></p>}
-  {!total&&<p className="form-hint">集計できる対象者はいません。</p>}
- </section>;
-}
-
 function AcquisitionScope({report}:{report:Report}){
  const engagement=report.engagement;
  return <section className="live-reaction-scope" aria-label="投稿全体の反応と今回の確認対象">
@@ -124,15 +107,10 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
     <button type="button" aria-pressed={focused} onClick={()=>setFeatureSelection('matched')}>案件に接点あり <strong>{number(data.matchedAudience!.analyzedPeople)}人</strong></button>
     <button type="button" aria-pressed={!focused} onClick={()=>setFeatureSelection('all')}>{allFeaturesLabel} <strong>{number(total)}人</strong></button>
    </div>}
-   <p className="live-feature-context" aria-live="polite">{focused?<>ここから下は、上の案件条件に接点があった<strong>{number(featureTotal)}人</strong>だけの性別・年代・普段の関心です。</>:<>ここから下は、選択中の反応ユーザー<strong>{number(featureTotal)}人全体</strong>の参考情報です。案件条件への該当人数とは別の集計です。</>}</p>
+   <p className="live-feature-context" aria-live="polite">{focused?<>ここから下は、上の案件条件に接点があった<strong>{number(featureTotal)}人</strong>の趣味・関心と、それに基づく参考分布です。</>:<>ここから下は、選択中の反応ユーザー<strong>{number(featureTotal)}人全体</strong>の参考情報です。案件条件への該当人数とは別の集計です。</>}</p>
   </div>
   <section className={`live-audience-features ${focused?'is-matched':'is-reference'}`} aria-label="選択した人の特徴">
-  <section className="live-demographics" aria-label="反応した人の性別・年代"><h3>性別・年代</h3><p className="form-hint">{focused?'案件に接点がある':`${allFeaturesLabel}の`}{number(featureTotal)}人のうち、本人の記述で確認できた内訳です。割合には不明の人も含めています。</p>
-   <div className="live-distribution-grid"><Distribution title="性別" counts={features.gender} total={featureTotal}/><Distribution title="年代" counts={features.age} total={featureTotal}/></div>
-   <p className="form-hint">記述がない項目は不明です。名前や写真から推測していません。確認できた人だけの属性を、対象全体の傾向としては扱いません。</p>
-   {features.genderAge&&<details className="live-demographic-cross"><summary>性別 × 年代の内訳を見る</summary><div className="live-campaign-table-wrap"><table className="live-campaign-table"><thead><tr><th>性別</th>{ages.map(age=><th key={age}>{age}</th>)}</tr></thead><tbody>{['女性','男性','不明'].map(gender=><tr key={gender}><th scope="row">{gender}</th>{ages.map(age=><td key={age}>{number(features.genderAge!.find(cell=>cell.gender===gender&&cell.age===age)?.count??0)}人</td>)}</tr>)}</tbody></table></div></details>}
-  </section>
-  {features.interestBenchmark&&<InterestBenchmark data={features.interestBenchmark} total={featureTotal}/>}
+  <InterestBenchmark data={features.interestBenchmark} total={featureTotal}/>
   <section className="live-interests" aria-label="反応した人の主な関心"><div className="live-interest-heading"><Compass size={21}/><h3>{focused?'この人たちの普段の趣味・関心':'全体の参考情報：普段の趣味・関心'}</h3></div>
    <p aria-label="趣味・関心の確認人数">{features.interestPeople>0?<><strong>{number(featureTotal)}人中 {number(features.interestPeople)}人</strong> の公開情報から、趣味・関心を確認しました。</>:<>関心を判断できる公開情報は見つかりませんでした。</>}</p>
    {featureTotal>features.interestPeople&&<p className="form-hint">{number(featureTotal-features.interestPeople)}人は、公開情報だけでは判断できません。</p>}
@@ -144,13 +122,12 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
   </section>
   <section id="report-coverage" className="report-information" aria-label="調査範囲と不明の内訳"><p className="report-section-kicker">03 / 調査範囲と情報の限界</p><h3>どこまで分かったか</h3>
    <p>性別・年代・趣味・案件条件は、それぞれ確認できる情報が異なります。プロフィールを取得できても、すべての項目が分かるとは限りません。</p>
-   {(report.profileCoverage||report.textCoverage)&&<><h4>取得できた量と、判断できた量を分けて確認</h4><dl className="report-availability report-source-coverage" aria-label="全体の取得率と本文利用率">{report.profileCoverage&&<div><dt>全体のプロフィール取得率</dt><dd>{ratio(report.profileCoverage.received,report.profileCoverage.requested)}</dd><small>{number(report.profileCoverage.received)} / {number(report.profileCoverage.requested)}人</small></div>}{report.textCoverage&&<div><dt>プロフィールの公開本文を利用</dt><dd>{ratio(report.textCoverage.publicWithText+report.textCoverage.privateWithText,report.textCoverage.total)}</dd><small>{number(report.textCoverage.publicWithText+report.textCoverage.privateWithText)} / {number(report.textCoverage.total)}人（全体）</small></div>}</dl><p className="form-hint">プロフィールの受信は、年齢や性別が分かることを意味しません。以下の記述確認数は、選択中の反応の種類で集計しています。</p></>}
-   <dl className="report-availability"><div><dt>性別の記述を確認</dt><dd>{number(known(data.gender))}<small> / {number(total)}人</small></dd></div><div><dt>年代の記述を確認</dt><dd>{number(known(data.age))}<small> / {number(total)}人</small></dd></div><div><dt>趣味・関心を確認</dt><dd>{number(data.interestPeople)}<small> / {number(total)}人</small></dd></div></dl>
+   {(report.profileCoverage||report.textCoverage)&&<><h4>取得できた量と、判断できた量を分けて確認</h4><dl className="report-availability report-source-coverage" aria-label="全体の取得率と本文利用率">{report.profileCoverage&&<div><dt>全体のプロフィール取得率</dt><dd>{ratio(report.profileCoverage.received,report.profileCoverage.requested)}</dd><small>{number(report.profileCoverage.received)} / {number(report.profileCoverage.requested)}人</small></div>}{report.textCoverage&&<div><dt>プロフィールの公開本文を利用</dt><dd>{ratio(report.textCoverage.publicWithText+report.textCoverage.privateWithText,report.textCoverage.total)}</dd><small>{number(report.textCoverage.publicWithText+report.textCoverage.privateWithText)} / {number(report.textCoverage.total)}人（全体）</small></div>}</dl><p className="form-hint">プロフィールの受信は、年齢や性別が分かることを意味しません。</p></>}
+   <p>選択中の{number(total)}人のうち、趣味・関心を確認できたのは{number(data.interestPeople)}人です。</p>
    {report.textCoverage?<><h4>取得したプロフィールの情報量</h4><p className="form-hint">以下は反応の種類の選択にかかわらず、今回調べた{number(report.textCoverage.total)}人全体の内訳です。</p><dl className="report-input-breakdown"><div><dt>公開アカウント・本文あり</dt><dd>{number(report.textCoverage.publicWithText)}人</dd></div><div><dt>鍵アカウント・公開自己紹介等あり</dt><dd>{number(report.textCoverage.privateWithText)}人</dd></div><div><dt>鍵アカウント・公開本文なし</dt><dd>{number(report.textCoverage.private-report.textCoverage.privateWithText)}人</dd></div><div><dt>公開アカウント・本文なし</dt><dd>{number(report.textCoverage.publicWithoutText)}人</dd></div><div><dt>プロフィール未取得</dt><dd>{number(report.textCoverage.unavailable)}人</dd></div></dl><p className="form-hint">本文があっても、本人の年齢・性別や案件との接点が書かれていなければ不明です。公開アカウントで投稿本文を使えたのは{number(report.textCoverage.withPosts)}人。入力配分を記録した公開{number(report.textCoverage.audited)}人のうち、文字数上限で一部の本文を省いたのは{number(report.textCoverage.budgetLimited)}人です。</p></>:<p className="report-audit-unavailable">この保存済み結果には、入力した本文量の詳しい記録がありません。鍵アカウントだから情報がない、あるいは判定ロジックだけが原因とは断定できません。新しい記録では、公開自己紹介の有無や入力枠による省略も集計します。</p>}
   <details className="live-source-details"><summary>調査範囲・情報の充足度を確認する</summary>
    <p className="form-hint">この内訳は、{allFeaturesLabel}{number(total)}人の情報量です。</p>
    <AcquisitionScope report={report}/>
-   <dl className="live-coverage-grid">{[['性別',known(data.gender)],['年代',known(data.age)],['関心',data.interestPeople]].map(([label,count])=><div key={label}><dt>{label}の根拠あり</dt><dd><strong>{number(Number(count))}</strong><span> / {number(total)}人</span></dd></div>)}</dl>
    <p className="form-hint">選択中の{number(total)}人には、鍵アカウント{number(data.privatePeople)}人、判定材料が不足{number(data.insufficientPeople)}人も含みます。鍵アカウントの公開自己紹介は利用できますが、非公開の投稿は使いません。</p>
    {report.profileCoverage&&<p className="form-hint" aria-label="全体のプロフィール取得結果">全体のプロフィール取得：{number(report.profileCoverage.received)}人 ／ 未取得：{number(report.profileCoverage.unavailable)}人。未取得の人も分析対象に含め、属性・関心は不明として集計します。</p>}
    {report.engagement&&<p className="form-hint">いいね一覧の取得：{number(report.engagement.likerRecords)}人 / 投稿の表示いいね：{number(report.displayedLikes)}件（{ratio(report.engagement.likerRecords,report.displayedLikes)}）。コメント取得：{number(report.commentRecords)}件 / 投稿の表示コメント：{number(report.displayedComments)}件（{ratio(report.commentRecords,report.displayedComments)}）。取得順や公開範囲に偏りがあるため、投稿全体へ換算しません。重複と投稿者本人は対象人数から除いています。</p>}
