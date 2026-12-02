@@ -56,3 +56,10 @@ it('expands only the reviewed available-list limit to 1000 with a matching bound
  expect(()=>validateBuild(build,{...large,limit:1001,input:{...large.input,resultsLimit:1001}})).toThrow();
  expect(()=>validateBuild(build,{...large,limit:21,input:{...large.input,resultsLimit:21}})).toThrow();
 });
+it('preflights and starts the bounded 180-liker step with its pinned build and charge ceiling',async()=>{
+ const sample=engagementPlan('https://www.instagram.com/p/FIXTURE_ONLY/',true,200);
+ const likes=sample.steps[2],fake=clientFor([]);
+ await executeProbe(fake.client,{...sample,steps:[likes]},{runs:[]},async()=>{});
+ expect(fake.start).toHaveBeenCalledExactlyOnceWith({...step.input,resultsLimit:180},{build:'1.0.27',maxTotalChargeUsd:0.254,timeout:120,memory:512});
+ for(const limit of [179,181,200])expect(()=>validateBuild(build,{...likes,limit,input:{...likes.input,resultsLimit:limit}})).toThrow('LIKERS_BUILD_REVIEW_REQUIRED');
+});

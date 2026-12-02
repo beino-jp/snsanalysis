@@ -5,16 +5,19 @@ const external=vi.hoisted(()=>({probe:vi.fn(),ai:vi.fn()}));
 vi.mock('../scripts/lib/instagram-probe.mjs',async original=>({...await original<any>(),executeProbe:external.probe}));
 vi.mock('openai',()=>({default:class{chat={completions:{create:external.ai}};}}));
 import {reserveLive,ownedLive} from '../src/server/live/budget';
-import {runLiveStage} from '../src/server/live/pipeline';
+import {recoverLivePreflight} from '../src/server/live/recovery';
+import {recoverablePreflight} from '../src/server/live/recovery-state';
+import {recordWorkflowFailure,recordLiveFailure} from '../src/server/live/failure';
+import {stopLive,runLiveStage} from '../src/server/live/pipeline';
 import {liveView} from '../src/server/live/view';
 import {ICE_CAMPAIGN_BRIEF} from '../src/domain/live-campaign';
 afterEach(()=>vi.unstubAllEnvs());
 describe.skipIf(process.env.RUN_DB_TESTS!=='true')('200-person checks with local DB and fake paid services only',()=>{
- it.each(['maximum','overlap','overflow'])('keeps the 200-person contract, saved comments and reservation for %s',async mode=>{
+ it.each(['maximum','overlap','overflow','recover-plan','recover-ice'])('keeps the 200-person contract, saved comments and reservation for %s',async mode=>{
   for(const[k,v]of Object.entries({DEMO_AUTH:'false',SESSION_SECRET:'local-test-only-32-character-secret',LIVE_ANALYSIS_ENABLED:'true',LIVE_MONTHLY_API_BUDGET_YEN:'15000',APIFY_TOKEN:'fixture-only',OPENAI_API_KEY:'fixture-only',OPENAI_MODEL:'gpt-4.1-mini',OPENAI_INPUT_USD_PER_MILLION:'0.4',OPENAI_OUTPUT_USD_PER_MILLION:'1.6'}))vi.stubEnv(k,v);
   external.ai.mockReset();external.probe.mockReset();
   const period=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date()),previous=(await query('SELECT * FROM live_budget_months WHERE period=$1',[period]))[0];
-  const owner=`sample-${randomUUID()}@example.test`,input={url:'https://www.instagram.com/p/FIXTURE_ONLY/',requestKey:randomUUID(),scopeMode:'available_likes' as const,sampleSize:200 as const,campaignBrief:ICE_CAMPAIGN_BRIEF};
+  const owner=`sample-${randomUUID()}@example.test`,input={url:'https://www.instagram.com/p/FIXTURE_ONLY/',requestKey:randomUUID(),scopeMode:'available_likes' as const,sampleSize:200 as const,campaignBrief:mode==='recover-plan'?'旅行が趣味の人との接点を調べたい':ICE_CAMPAIGN_BRIEF};
   const reserved=await Promise.all(Array.from({length:4},()=>reserveLive(owner,input))),id=reserved[0].id;
   expect(new Set(reserved.map(r=>r.id)).size).toBe(1);expect(reserved.filter(r=>r.created)).toHaveLength(1);
   const batches:number[]=[];
@@ -37,6 +40,29 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('200-person checks with local
    await expect(reserveLive(owner,{...input,sampleSize:undefined})).rejects.toThrow('REQUEST_KEY_CONFLICT');
    await expect(reserveLive(owner,{...input,requestKey:randomUUID(),sampleSize:undefined})).rejects.toThrow('ANALYSIS_SCOPE_CONFLICT');
    const before=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0];expect(before.ceiling_yen).toBe(700);expect(before.checkpoint).toMatchObject({sampleSize:200,estimatedYen:610,executionVersion:2});
+   if(mode==='recover-plan'||mode==='recover-ice'){
+    if(mode==='recover-plan')external.ai.mockResolvedValueOnce({usage:{prompt_tokens:100,completion_tokens:50},choices:[{finish_reason:'stop',message:{content:JSON.stringify({criteria:[{id:'c1',label:'旅行',requirement:'旅行への関心',kind:'interest',withinDays:null}]})}}]});
+    external.probe.mockRejectedValueOnce(Error('LIKERS_BUILD_REVIEW_REQUIRED'));
+    await expect(runLiveStage(id,'acquire')).rejects.toThrow('LIKERS_BUILD_REVIEW_REQUIRED');
+    await recordLiveFailure(id,'acquire',Error('LIKERS_BUILD_REVIEW_REQUIRED'));
+    await recordWorkflowFailure(id,Error('LIVE_STAGE_FAILED'));await stopLive(id);
+    const stopped=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],ops=[{key:'acquire',state:'started'}];
+    const planCalls=mode==='recover-plan'?1:0;
+    expect(stopped.checkpoint.aiUsage.calls).toBe(planCalls);
+    expect(recoverablePreflight(stopped,ops)).toBe(true);
+    for(const change of [{runs:[{status:'starting'}]},{pendingResponse:{}},{profileInputs:[]},{failure:{...stopped.checkpoint.failure,reason:'PROVIDER_HTTP_502'}},{sampleSize:1000}]){
+     expect(recoverablePreflight({...stopped,checkpoint:{...stopped.checkpoint,...change}},ops)).toBe(false);
+    }
+    const workflow={get:async()=>({status:async()=>({status:'errored'})}),create:vi.fn(async()=>({}))};
+    await recoverLivePreflight(owner,id,workflow);
+    await expect(recoverLivePreflight(owner,id,workflow)).rejects.toThrow('RECOVERY_ALREADY_REQUESTED');
+    expect(workflow.create).toHaveBeenCalledTimes(1);
+    await runLiveStage(id,'acquire');await runLiveStage(id,'acquire');
+    const resumed=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0];
+    expect(resumed.checkpoint).toMatchObject({sampleSize:200,aiUsage:{calls:planCalls},aiCostUsd:stopped.checkpoint.aiCostUsd,campaign:stopped.checkpoint.campaign});
+    expect(resumed.checkpoint.names).toHaveLength(200);expect(external.ai).toHaveBeenCalledTimes(planCalls);
+    return;
+   }
    if(mode==='overflow'){
     await expect(runLiveStage(id,'acquire')).rejects.toThrow('ENGAGEMENT_LIMIT_EXCEEDED');expect(external.ai).not.toHaveBeenCalled();expect(batches).toEqual([]);expect((await query('SELECT actual_yen FROM live_analyses WHERE id=$1',[id]))[0].actual_yen).toBeNull();return;
    }

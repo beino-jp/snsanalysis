@@ -129,9 +129,11 @@ export async function runLiveStage(id:string,stage:LiveStage){
     } else if(stage==='acquire'){
       await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
       const engagement=isEngagementScope(state.scopeMode);
-      Object.assign(state,{evidenceVersion:2,startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0,aiUsage:{provider:'openai',model:'gpt-4.1-mini',calls:0}});
+      // The sample recovery guard verified the empty Actor journal and any completed planning call.
+      const reusePreflight=small&&!!state.recovery;
+      if(!reusePreflight)Object.assign(state,{evidenceVersion:2,startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0,aiUsage:{provider:'openai',model:'gpt-4.1-mini',calls:0}});
       await persist();
-      if(state.campaign){
+      if(state.campaign&&!reusePreflight){
         const brief=campaignBrief.parse(state.campaign.brief);
         const plan=brief===ICE_CAMPAIGN_BRIEF?{criteria:savedIceAssessment([]).criteria}:await complete(campaignPlan,'campaign_plan',CAMPAIGN_PLAN_SYSTEM,{brief});
         const parsed=campaignPlan.parse(plan);
