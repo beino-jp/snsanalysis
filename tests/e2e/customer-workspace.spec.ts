@@ -169,7 +169,7 @@ test('engagement cohorts and interest groups use distinct people and reset when 
  const travel=result.getByRole('region',{name:'旅行・お出かけ'});
  await expect(travel.getByRole('heading',{name:'旅行・お出かけ'})).toBeVisible();
  await expect(result.getByText('案件別評価は未実施')).toBeVisible();
- await expect(result.locator('table')).toHaveCount(2);
+ await expect(result.getByRole('region',{name:'性別・年代の参考分布'}).locator('table')).toHaveCount(0);
  await expect(result.getByText('判断できない',{exact:true}).first()).not.toBeVisible();
  await expect(travel.getByText('京都旅行',{exact:true})).not.toBeVisible();
  await travel.getByText('具体的な関心を見る').click();await expect(travel.getByText('京都旅行',{exact:true})).toBeVisible();
