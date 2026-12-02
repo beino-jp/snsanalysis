@@ -249,8 +249,9 @@ test('admin compares retained evidence without provider calls, result changes or
   }
   const response=await context.request.get('/api/live-analyses');expect(JSON.stringify(await response.json())).not.toMatch(/PRIVATE_REPLAY_PERSON|私は30代女性|qualityReplay|sources/);
   await page.goto('/analyze/history');
-  await expect(page.getByRole('region',{name:'性別',exact:true})).toContainText('女性');
-  await expect(page.getByRole('region',{name:'年代',exact:true})).toContainText('30代');
+  const demographics=page.getByRole('region',{name:'性別・年代の参考分布'});
+  await expect(demographics).toContainText('全国調査の活動に対応する趣味が見つからず');
+  await expect(demographics).not.toContainText('30代');
   await expect(page.locator('body')).not.toContainText('PRIVATE_REPLAY_PERSON');
   expect((await db.query('SELECT report FROM live_analyses WHERE id=$1',[id])).rows[0].report).toEqual(report);expect(writes).toBe(0);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
