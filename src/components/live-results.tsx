@@ -104,6 +104,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
  const focused=canFocus&&featureSelection==='matched',features=focused?data.matchedAudience!:data,featureTotal=features.analyzedPeople;
  const groups=features.interestGroups?.filter(group=>group.label!=='その他の関心')??[],other=features.interestGroups?.find(group=>group.label==='その他の関心');
  return <section ref={reportRoot} className="live-results marketing-report" aria-label="分析結果">
+  {report.sampleSize===200&&<p className="analysis-start-notice">200人上限の検証レポートです。重複・投稿者本人の除外や取得状況により、対象は200人未満になる場合があります。</p>}
   <header className="marketing-report-header"><div><p className="report-section-kicker">マーケティングレポート</p><h3>PRマーケティングレポート</h3><p>反応の数から、案件との接点と次の施策へ。</p></div><button type="button" className="report-print-button" onClick={()=>window.print()}><Printer size={16}/>印刷・PDF保存</button></header>
   <div className="report-metadata"><span>集計対象：{scope==='all'?'全員（重複を除く）':scope==='likes'?'いいねした人':'コメントした人'} {number(total)}人</span>{createdAt&&Number.isFinite(Date.parse(createdAt))&&<span>分析受付：{new Date(createdAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})}</span>}{url&&<a href={url} target="_blank" rel="noopener noreferrer">対象の投稿を開く ↗</a>}</div>
   {url&&<p className="report-print-url">対象の投稿：{url}</p>}
@@ -153,7 +154,7 @@ export default function LiveResults({report,url,createdAt}:{report:Report;url?:s
    {report.engagement&&<p className="form-hint">いいね一覧の取得：{number(report.engagement.likerRecords)}人 / 投稿の表示いいね：{number(report.displayedLikes)}件（{ratio(report.engagement.likerRecords,report.displayedLikes)}）。コメント取得：{number(report.commentRecords)}件 / 投稿の表示コメント：{number(report.displayedComments)}件（{ratio(report.commentRecords,report.displayedComments)}）。取得順や公開範囲に偏りがあるため、投稿全体へ換算しません。重複と投稿者本人は対象人数から除いています。</p>}
    {report.engagement?.likersStatus==='empty_or_unavailable'&&<p className="form-hint">いいねした人の一覧は取得できませんでした。「いいねした人が0人」という意味ではありません。</p>}
    {(report.engagement?.unidentifiedLikers??0)>0&&<p className="form-hint">いいね一覧のうち{number(report.engagement!.unidentifiedLikers)}人はユーザー名を確認できず、分析対象に含めていません。</p>}
-   <p className="form-hint">{report.scopeMode==='available_likes'?'いいね最大1,000人・コメント最大20件・プロフィール最大1,020人。':report.engagement?'この保存済み結果はいいね最大20人・コメント最大20件・プロフィール最大40人。':'この保存済み結果はコメント最大20件・プロフィール最大20人。'}返信は対象外です。プロフィール取得に含まれた公開自己紹介・投稿本文を利用し、過去365日の投稿を網羅した調査ではありません。</p>
+   <p className="form-hint">{report.sampleSize===200?'この結果は200人上限の検証です。いいね最大180人・コメント最大20件・プロフィール最大200人。重複や取得状況で200人未満になる場合があります。':report.scopeMode==='available_likes'?'いいね最大1,000人・コメント最大20件・プロフィール最大1,020人。':report.engagement?'この保存済み結果はいいね最大20人・コメント最大20件・プロフィール最大40人。':'この保存済み結果はコメント最大20件・プロフィール最大20人。'}返信は対象外です。プロフィール取得に含まれた公開自己紹介・投稿本文を利用し、過去365日の投稿を網羅した調査ではありません。</p>
    {report.textCoverage?.withComments!==undefined&&<p className="form-hint">今回の投稿に対する本人のコメント本文を判定に使えたのは、全体で{number(report.textCoverage.withComments)}人です。本人と同じユーザー名のコメントだけを使い、コメントの日時と投稿体験の日時は区別します。</p>}
    {report.aiQuality&&report.aiQuality.incomplete>0&&<p className="form-hint">AIの有効な応答を確認できなかった{number(report.aiQuality.incomplete)}人は、AIで判定する項目を不明としています。本人の明記から機械的に確認できる年齢・性別は別途集計します。</p>}
    {report.ai&&<p className="form-hint">{report.ai.calls>0?`AI分析：OpenAI / ${report.ai.model}。公開情報のない人にはAI判定を行いません。`:'この分析ではOpenAIによる判定を行っていません。'}</p>}

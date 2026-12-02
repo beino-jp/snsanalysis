@@ -27,3 +27,9 @@ it('does not return stored costs or internal billing errors in history and leave
 it('hides reservation-limit failures without dispatching a paid workflow',async()=>{
  f.reserve.mockRejectedValue(Error('MONTHLY_BUDGET_LIMIT'));const response=await start(request({url,requestKey:'00000000-0000-4000-8000-000000000001'}));expect(response.status).toBe(400);expect(JSON.stringify(await response.json())).not.toMatch(monetary);expect(f.dispatch).not.toHaveBeenCalled();
 });
+it('quotes 200 people against its smaller reservation without financial fields or any execution',async()=>{
+ f.estimate.mockReturnValueOnce(610);
+ const response=await quote(request({url,sampleSize:200})),body=await response.json();
+ expect(response.status).toBe(200);expect(body).toMatchObject({sampleSize:200,scopeMode:'available_likes',canStart:true});expect((body as {scope:string}).scope).toContain('いいね最大180人');expect(f.capacity).toHaveBeenCalledWith(700);expect(JSON.stringify(body)).not.toMatch(monetary);expect(f.reserve).not.toHaveBeenCalled();expect(f.dispatch).not.toHaveBeenCalled();
+ for(const sampleSize of [199,1000,'200'])expect((await quote(request({url,sampleSize}))).status).toBe(400);
+});
