@@ -8,11 +8,18 @@ export function publicText(value:unknown,limit:number){
 }
 type InputAudit={version:1;availableCharacters:number;retainedCharacters:number;availablePosts:number;retainedPosts:number};
 type PublicProfileInput={username:string;unavailable?:boolean;private:boolean;selfDescription?:string;biography:string;latestPosts:{caption:string;publishedAt:string|null}[];inputAudit?:InputAudit};
-function completeExcerpt(text:string,limit:number){
+export function completeExcerpt(text:string,limit:number){
  if(text.length<=limit)return text;
  const prefix=publicText(text,limit),boundaries=[...prefix.matchAll(/[。\n!！?？;；]|\.(?=\s|$)/gu)];
  // A cut such as "私は30代" from "私は30代ではありません" is not evidence.
- const last=boundaries.at(-1);return last?prefix.slice(0,last.index!+last[0].length):'';
+ const last=boundaries.at(-1);if(last)return prefix.slice(0,last.index!+last[0].length);
+ // A long first sentence must not hide a later, complete self-description.
+ // Select an unchanged span, never a truncated statement or a summary.
+ let start=0;
+ for(const end of [...text.matchAll(/[。\n!！?？;；]|\.(?=\s|$)/gu)].map(m=>m.index!+m[0].length).concat(text.length)){
+  const sentence=text.slice(start,end);if(sentence.trim()&&sentence.length<=limit)return sentence;start=end;
+ }
+ return '';
 }
 // Share the existing 1,500-character allowance across the returned captions.
 // Previously the first three or four long captions consumed the whole allowance.
@@ -47,7 +54,9 @@ export function profileInputs(items:any[],_expanded:boolean):PublicProfileInput[
   const selfDescription=displaySelfDescription(p.fullName);
   // A private account can still publish its bio/name. Never retain its posts.
   const rawPosts=(privateAccount?[]:p.latestPosts??[]).slice(0,selfDescription?19:20).map((post:any)=>({caption:publicText(post?.caption,100000),publishedAt:typeof post?.timestamp==='string'&&Number.isFinite(Date.parse(post.timestamp))?new Date(post.timestamp).toISOString():null})).filter((post:any)=>post.caption.trim().length>0);
-  const posts=rawPosts.map((post:any)=>({...post,caption:completeExcerpt(post.caption,400)})).filter((post:any)=>post.caption.length>0);
+  // The shared allowance, rather than a second 400-character prefix cut, limits
+  // captions. Long, complete sentences can now use otherwise unused space.
+  const posts=rawPosts.map((post:any)=>({...post,caption:completeExcerpt(post.caption,1500)})).filter((post:any)=>post.caption.length>0);
   const fullBio=publicText(p.biography,100000);
   const biography=completeExcerpt(fullBio,posts.length?Math.min(500,1500-selfDescription.length):1500-selfDescription.length);
   const captions=shareText(posts.map((post:any)=>post.caption),1500-selfDescription.length-biography.length);
@@ -58,8 +67,10 @@ export function profileInputs(items:any[],_expanded:boolean):PublicProfileInput[
 }
 export function textCoverage(state:any){
  const names:string[]=state.names??[],inputs=new Map<string,any>((state.profileInputs??[]).map((p:any)=>[p.username,p]));
- const result={version:1 as const,total:names.length,unavailable:0,private:0,privateWithText:0,publicWithText:0,publicWithoutText:0,withPosts:0,budgetLimited:0,audited:0};
+ const result={version:1 as const,total:names.length,unavailable:0,private:0,privateWithText:0,publicWithText:0,publicWithoutText:0,withPosts:0,withComments:0,budgetLimited:0,audited:0};
+ const commenters=new Set(names.filter(name=>(state.evidenceVersion===2?state.comments??[]:[]).filter((c:any)=>c.username?.toLowerCase()===name&&typeof c.text==='string').slice(0,2).some((c:any)=>completeExcerpt(publicText(c.text,4000),400).trim())));
  for(const name of names){
+  if(commenters.has(name))result.withComments++;
   const p=inputs.get(name);
   if(!p||p.unavailable){result.unavailable++;continue;}
   if(p.private){result.private++;if([p.biography,p.selfDescription].some(text=>typeof text==='string'&&text.trim()))result.privateWithText++;continue;}

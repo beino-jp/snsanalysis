@@ -4025,3 +4025,8 @@ label input,
 
 .report-print-url{display:none}
 @media print{.marketing-report .report-print-url{display:block;font-size:10px;color:#567086;overflow-wrap:anywhere;margin:0 0 12px}.marketing-report .marketing-report-header h3{font-size:22px}}
+
+.report-source-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}
+.report-source-coverage>div{display:block}
+.report-source-coverage small{display:block;margin-top:6px}
+@media(max-width:600px){.report-source-coverage{grid-template-columns:1fr}.report-source-coverage dd{margin-top:6px}}

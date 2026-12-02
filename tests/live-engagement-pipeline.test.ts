@@ -37,6 +37,12 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('engagement pipeline with iso
    }
    journal.status='completed';await save();
   });
+  const unknown={value:'不明',confidence:0,reason:'明示なし',evidence:[]};
+  external.ai.mockImplementation(async request=>{
+   expect(JSON.stringify(request.messages)).not.toContain('Never send private text');
+   const payload=JSON.parse(request.messages[1].content);
+   return {usage:{prompt_tokens:50,completion_tokens:50},choices:[{finish_reason:'stop',message:{content:JSON.stringify({username:payload.username,status:'analyzed',gender:unknown,age:unknown,interests:[],description:''})}}]};
+  });
   try{
    await expect(reserveLive(owner,{url,requestKey,confirmed:true,scopeMode:'comments'})).rejects.toThrow('REQUEST_KEY_CONFLICT');
    await expect(reserveLive(owner,{url,requestKey:randomUUID(),confirmed:true,scopeMode:'comments'})).rejects.toThrow('ANALYSIS_SCOPE_CONFLICT');
@@ -44,7 +50,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('engagement pipeline with iso
    await runLiveStage(id,'profiles');for(let i=0;i<40;i++)await runLiveStage(id,i);
    await runLiveStage(id,'finish');await runLiveStage(id,'finish');
    const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0],view=liveView(row),report=view.report!;
-   expect(row.status).toBe('completed');expect(row.checkpoint).toEqual({});expect(external.probe).toHaveBeenCalledTimes(2);expect(external.ai).not.toHaveBeenCalled();
+   expect(row.status).toBe('completed');expect(row.checkpoint).toEqual({});expect(external.probe).toHaveBeenCalledTimes(2);expect(external.ai).toHaveBeenCalledTimes(mode==='forty'?20:2);
    expect(report.analyzedPeople).toBe(mode==='forty'?40:mode==='empty'?2:3);expect(profiles[0]).toHaveLength(report.analyzedPeople);
    if(mode==='overlap'){expect(report.engagement).toMatchObject({likerRecords:4,identifiedLikers:2,commentPeople:2,bothPeople:1,unidentifiedLikers:1});expect(profiles[0].filter(name=>name==='both')).toHaveLength(1);}
    if(mode==='empty')expect(report.engagement?.likersStatus).toBe('empty_or_unavailable');

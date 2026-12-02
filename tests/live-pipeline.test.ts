@@ -34,7 +34,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('real pipeline with fake exte
     journal.status='completed';await save();
   });
   const unknown={value:'不明',confidence:0,reason:'明示情報なし',evidence:[]};
-  calls.ai.mockResolvedValue({usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify({username:'publicperson',status:'analyzed',gender:unknown,age:unknown,interests:[{value:'旅行',confidence:0.8,reason:'本人の記述',evidence:['旅行が好きです']}],description:''})}}]});
+  calls.ai.mockImplementation(async request=>({usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify({username:JSON.parse(request.messages[1].content).username,status:'analyzed',gender:unknown,age:unknown,interests:[{value:'旅行',confidence:0.8,reason:'本人の記述',evidence:['旅行が好きです']}],description:''})}}]}));
   try{
     await runLiveStage(id,'acquire');await runLiveStage(id,'acquire'); // replay cannot reacquire
     await runLiveStage(id,'profiles');
@@ -42,7 +42,7 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('real pipeline with fake exte
     await runLiveStage(id,'finish');await runLiveStage(id,'finish');
     const row=(await query('SELECT * FROM live_analyses WHERE id=$1',[id]))[0];
     expect(row.status).toBe('completed');expect(row.checkpoint).toEqual({});
-    expect(row.actual_yen).toBe(11);expect(calls.probe).toHaveBeenCalledTimes(2);expect(calls.ai).toHaveBeenCalledTimes(1);
+    expect(row.actual_yen).toBe(11);expect(calls.probe).toHaveBeenCalledTimes(2);expect(calls.ai).toHaveBeenCalledTimes(2);
     const view=liveView(row);expect(view.report?.analyzedPeople).toBe(2);expect(view.report?.gender).toEqual({'不明':2});expect(view.report?.privatePeople).toBe(1);expect(view.report?.interests).toEqual([{label:'旅行',count:1}]);
     expect(JSON.stringify(view)).not.toContain('旅行が好きです');expect(JSON.stringify(view)).not.toContain('publicperson');
   }finally{

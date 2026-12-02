@@ -56,3 +56,10 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('PostgreSQL JSONB text compat
  });
 });
 afterAll(()=>db.end());
+it('retains a complete long sentence and a later short sentence instead of silently dropping their captions',()=>{
+ const long='公開旅行の話'.repeat(100)+'。';
+ const [profile]=profileInputs([{username:'fixture',biography:'',latestPosts:[{caption:long,timestamp:'2026-11-01T00:00:00Z'}]}],true);
+ expect(profile.latestPosts[0].caption).toBe(long);expect(profile.latestPosts[0].caption.length).toBeGreaterThan(400);
+ const [later]=profileInputs([{username:'fixture',biography:'x'.repeat(2000)+'。私は25才です。',latestPosts:[]}],true);
+ expect(later.biography).toBe('私は25才です。');
+});

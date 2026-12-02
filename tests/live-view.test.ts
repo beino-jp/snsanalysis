@@ -87,3 +87,18 @@ it('exposes only validated aggregate source coverage and does not fabricate an a
  expect(view.report?.textCoverage).toMatchObject({private:400,privateWithText:250,withPosts:200});expect(JSON.stringify(view)).not.toMatch(/PRIVATE_FIELD|PRIVATE_BODY/);
  for(const invalid of [{...coverage,total:10},{...coverage,privateWithText:401},{...coverage,withPosts:451},{...coverage,unavailable:60}])expect(liveView({...row,report:{...row.report,textCoverage:invalid}}).report?.textCoverage).toBeUndefined();
 });
+it('localizes saved English criteria without changing qualifications, scores, identities or stored data',()=>{
+ const row=matchedAudienceRow();
+ row.report.campaignAssessment.criteria[0].label='Ice skating experience within past 365 days';
+ row.report.campaignAssessment.criteria[0].requirement='User has personally ice skated within the past 365 days, excluding experiences limited to spectating, skateboarding, or roller skating';
+ const before=JSON.stringify(row),view=liveView(row);
+ expect(view.report?.campaign?.criteria[0]).toMatchObject({label:'過去365日のアイススケート体験',requirement:expect.stringContaining('スケートボード・ローラースケート')});
+ expect(JSON.stringify(row)).toBe(before);
+});
+it('distinguishes near-complete profile retrieval from scarce demographic evidence',()=>{
+ const row=matchedAudienceRow(),total=row.report.audience.people.length;
+ const enriched={...row,report:{...row.report,profileCoverage:{requested:total,received:total-1,unavailable:1},textCoverage:{version:1,total,unavailable:1,private:381,privateWithText:152,publicWithText:469,publicWithoutText:158,withPosts:447,withComments:10,budgetLimited:177,audited:627}}};
+ const view=liveView(enriched),html=renderToStaticMarkup(createElement(LiveResults,{report:view.report!}));
+ expect(html).toContain('全体のプロフィール取得率');expect(html).toContain('99.9%');expect(html).toContain('プロフィールの公開本文を利用');expect(html).toContain('プロフィールの受信は、年齢や性別が分かることを意味しません');
+ expect(html).not.toMatch(/PRIVATE|qualityReplay|USD|3000円/);
+});

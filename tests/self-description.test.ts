@@ -78,3 +78,37 @@ it('analyzes public profile text for a private account while excluding private c
  expect(run('友達が大阪在住の32歳女性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
  expect(run('彼は大阪在住の32歳男性です')).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
 });
+
+it.each([
+ ['30 歳 女性です','女性','30代'],['(25才)','不明','20代'],['年齢：２５才','不明','20代'],['Gender：female','女性','不明'],['Age：29','不明','20代'],
+ ['誕生日：1990/3/21','不明','30代'],['1990.3.21生まれ','不明','30代'],['𝟛𝟘代女性','女性','30代'],['女です','女性','不明'],
+])('recognizes typography and explicit birth/age formats without name or image guesses: %s',(text,gender,age)=>{
+ const result=run(text);expect(result.gender.value).toBe(gender);expect(result.age.value).toBe(age);
+ for(const quote of [...result.gender.evidence,...result.age.evidence])expect(text).toContain(quote);
+});
+it('preserves original supplementary-plane numerals and rejects third-party ages in names',()=>{
+ expect(displaySelfDescription('𝟛𝟘代ワーママPRIVATE_NAME')).toBe('𝟛𝟘代');
+ expect(displaySelfDescription('PRIVATE_NAME｜娘(25歳)')).toBe('');
+ expect(displaySelfDescription('PRIVATE_NAME｜娘(𝟛𝟘代女性)')).toBe('');
+ expect(run(displaySelfDescription('𝟛𝟘代ワーママPRIVATE_NAME'),'display-name').age.value).toBe('30代');
+});
+it('can recover explicit demographics after an incomplete model response without claiming model success',()=>{
+ const input={...person,status:'insufficient' as const};
+ const result=applySelfDescription(input,[{text:'年齢：25才。性別：女性',field:'biography',publishedAt:null}],ref);
+ expect(result).toMatchObject({status:'analyzed',gender:{value:'女性'},age:{value:'20代'},interests:[]});
+ expect(applySelfDescription(input,[],ref).status).toBe('insufficient');
+});
+it('requires dated, first-person comments and never treats the post author as the commenter',()=>{
+ expect(run('私は25歳です','comment',ref).age.value).toBe('20代');
+ for(const [text,stamp]of [['25歳ですね',ref],['私は25歳です',null],['娘は25才です',ref],['あなたは30歳の女性です',ref]] as const)expect(run(text,'comment',stamp)).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
+});
+it('retains spaced display-name ages without breaking original offsets or date slashes',()=>{
+ expect(displaySelfDescription('PRIVATE_NAME / ３０ 歳 女性')).toBe('３０ 歳 女性');
+ expect(displaySelfDescription('𝟛𝟘 歳ワーママPRIVATE_NAME')).toBe('𝟛𝟘 歳');
+ expect(displaySelfDescription('PRIVATE_NAME｜1990/3/21生まれ')).toBe('1990/3/21生まれ');
+});
+it('accepts a full labeled Japanese birth date but rejects invalid or conflicting birthdays',()=>{
+ expect(run('生年月日：１９９０年３月２１日').age.value).toBe('30代');
+ expect(run('誕生日：1990年2月30日').age.value).toBe('不明');
+ expect(run('生年月日：1990年3月21日。生年：2008年').age.value).toBe('不明');
+});

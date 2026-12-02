@@ -1,6 +1,8 @@
 import {saveAnalysisProgress} from './analysis-progress';
 import {applySelfDescription} from '../../domain/self-description';
 import {personPrompt,formattedPrompt} from './person-prompt';
+import {validTimestamp} from './public-sources';
+import {qualityReplay} from './quality-review';
 import {profileInputs,publicText,profileCoverage,textCoverage} from './profile-text';
 import {readbackProfiles} from './profile-readback';
 import {personAi} from './person-ai';
@@ -61,7 +63,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
     const profileCosts=[...(state.profileJournal?.runs??[]),...(state.discardedProfileRuns??[])].reduce((n:number,r:any)=>n+r.costUsd,0);
     const cost=report.costUsd+profileCosts+(state.aiCostUsd??0)+(profileRecovery?.priorKnownCostUsd??0);
     const aiQuality={retried:(state.aiRetries??[]).length,incomplete:(state.aiIssues??[]).length,refused:(state.aiIssues??[]).filter((i:any)=>i.reason==='refused').length};
-    const finishedReport={...report,profileCoverage:profileCoverage(state),textCoverage:textCoverage(state),aiQuality,...state.campaign?.criteria?{campaignAssessment:state.campaign}:{},...state.aiUsage?{aiUsage:state.aiUsage}:{},source:'server-analysis',totalCostUsd:cost};
+    const finishedReport={...report,qualityReplay:qualityReplay(state),profileCoverage:profileCoverage(state),textCoverage:textCoverage(state),aiQuality,...state.campaign?.criteria?{campaignAssessment:state.campaign}:{},...state.aiUsage?{aiUsage:state.aiUsage}:{},source:'server-analysis',totalCostUsd:cost};
     if(profileRecovery?.unconfirmedCostCeilingUsd>0){
       const ceiling=profileRecovery.unconfirmedCostCeilingUsd;
       if(!Number.isFinite(ceiling)||ceiling<0||Math.ceil((cost+ceiling)*300)>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');
@@ -123,7 +125,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
     } else if(stage==='acquire'){
       await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1",[id]);
       const engagement=isEngagementScope(state.scopeMode);
-      Object.assign(state,{startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0,aiUsage:{provider:'openai',model:'gpt-4.1-mini',calls:0}});
+      Object.assign(state,{evidenceVersion:2,startedAt:new Date().toISOString(),status:'created',runs:[],comments:[],...(engagement?{likers:[]}:{}),audience:{version:1,source:'public-profile-text',analyzedAt:new Date().toISOString(),people:[]},aiCostUsd:0,aiUsage:{provider:'openai',model:'gpt-4.1-mini',calls:0}});
       await persist();
       if(state.campaign){
         const brief=campaignBrief.parse(state.campaign.brief);
@@ -139,7 +141,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
           state.postOwner=owner;
           if(engagement&&/^\d{1,40}$/.test(String(items[0]?.ownerId)))state.postOwnerId=String(items[0].ownerId);
         } else if(key==='comments'){
-          state.comments=items.map(c=>({...engagementIdentity(c.ownerUsername??c.owner?.username??null,engagement?String(c.ownerId??c.owner?.id??''):undefined),text:publicText(c.text,4000)}));
+          state.comments=items.map(c=>({...engagementIdentity(c.ownerUsername??c.owner?.username??null,engagement?String(c.ownerId??c.owner?.id??''):undefined),text:publicText(c.text,4000),publishedAt:validTimestamp(c.timestamp)}));
           if(!engagement)state.names=[...new Set<string>(state.comments.map((c:any)=>c.username).filter((n:any):n is string=>typeof n==='string'&&n!==state.postOwner.toLowerCase()))].slice(0,20);
         } else if(key==='likes'&&engagement){
           state.likers=items.map(row=>engagementIdentity(row.username,row.userId));
@@ -195,8 +197,10 @@ export async function runLiveStage(id:string,stage:LiveStage){
       if(!username)return;
       if(state.audience.people.some((p:any)=>p.username===username))return;
       const prompt=personPrompt(state,username),{sources,texts}=prompt;
+      if(state.evidenceVersion===2)state.qualityInput={username,private:prompt.privateAccount,sources};
       let raw:unknown={},findings:unknown=[],usableTexts=texts;
       if(texts.length){
+        if(state.qualityInput)await persist();
         let response:any;
         if(expanded){
           if(resumingAi&&state.aiContinuation.retryCurrent===false){state.aiIssues??=[];state.aiIssues.push({index:stage,reason:'previous_incomplete',attempts:0});response=null;}
@@ -206,7 +210,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
         else if(state.campaign?.criteria){raw=response.person;findings=response.findings;}else raw=response;
       }
       const person=groundPerson(raw,username,usableTexts,prompt.privateAccount);
-      state.audience.people.push(usableTexts.length?applySelfDescription(person,sources,state.startedAt):person);
+      state.audience.people.push(applySelfDescription(person,sources,state.startedAt));
       if(state.campaign?.criteria)state.campaign.people.push({username,findings:groundCampaign(findings,state.campaign,sources,state.startedAt)});
       delete state.pendingResponse;
       await persist();

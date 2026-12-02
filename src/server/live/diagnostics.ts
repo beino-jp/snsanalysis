@@ -1,3 +1,4 @@
+import {reviewQuality} from './quality-review';
 import {continuationPreview} from './continuation';
 import {profileStage} from './profile-plan';
 import {failureSnapshot} from './failure';
@@ -19,6 +20,7 @@ export function diagnosticSnapshot(row:Record<string,any>,operations:Record<stri
  const analysisFinished=row.report?.source==='server-analysis'&&row.report.analysisFinished===true&&row.report.billingPending===true;
  const runs=list(checkpoint.runs),profiles=list(checkpoint.profileJournal?.runs);
  return {
+  qualityReview:reviewQuality(row.report),
   continuation:continuationPreview(row,operations),profileQuota:profileQuotaCandidate(row,operations)?{savedProfiles:list(checkpoint.profileInputs).filter(p=>!p.unavailable).length}:null,analysisFinished,billingPending:analysisFinished,
   likesRecovery:likesRecoveryPreview(row,operations),
   id:row.id,status:state(row.status),createdAt:row.created_at,ceilingYen:row.ceiling_yen,actualYen:row.actual_yen,
