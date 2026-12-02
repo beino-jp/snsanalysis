@@ -236,7 +236,7 @@ for(const [width,blocked]of [[1440,false],[375,false],[375,true]] as const)test(
 test('admin compares retained evidence without provider calls, result changes or leaking sources',async({page,context,baseURL})=>{
  const id=randomUUID(),db=database();await db.connect();let writes=0;
  const unknown={value:'不明',confidence:0,reason:'',evidence:[]},reference='2026-11-30T00:00:00.000Z';
- const report={source:'server-analysis',audience:{people:[{username:'PRIVATE_REPLAY_PERSON',status:'private',gender:unknown,age:unknown,interests:[],description:''}]},qualityReplay:{version:1,reference,people:[{username:'PRIVATE_REPLAY_PERSON',private:true,sources:[{field:'biography',text:'私は30代女性です。',publishedAt:null}]}]}};
+ const report={source:'server-analysis',displayedLikes:1,displayedComments:1,uniqueCommenters:1,commentRecords:1,audience:{people:[{username:'PRIVATE_REPLAY_PERSON',status:'private',gender:unknown,age:unknown,interests:[],description:''}]},qualityReplay:{version:1,reference,people:[{username:'PRIVATE_REPLAY_PERSON',private:true,sources:[{field:'biography',text:'女性 / 30代後半',publishedAt:null}]}]}};
  try{
   await db.query("INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,status,report,created_at) VALUES($1,$2,$3,$4,$5,3000,'completed',$6,$7)",[id,'admin-fixture@example.test',randomUUID(),'https://www.instagram.com/p/REPLAY_FIXTURE_ONLY/',period,JSON.stringify(report),new Date(Date.now()+5000)]);
   await context.addCookies([{name:'reach-session',value:cookie('admin-fixture@example.test'),url:baseURL!,httpOnly:true,sameSite:'Strict'}]);
@@ -248,6 +248,10 @@ test('admin compares retained evidence without provider calls, result changes or
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
   const response=await context.request.get('/api/live-analyses');expect(JSON.stringify(await response.json())).not.toMatch(/PRIVATE_REPLAY_PERSON|私は30代女性|qualityReplay|sources/);
+  await page.goto('/analyze/history');
+  await expect(page.getByRole('region',{name:'性別',exact:true})).toContainText('女性');
+  await expect(page.getByRole('region',{name:'年代',exact:true})).toContainText('30代');
+  await expect(page.locator('body')).not.toContainText('PRIVATE_REPLAY_PERSON');
   expect((await db.query('SELECT report FROM live_analyses WHERE id=$1',[id])).rows[0].report).toEqual(report);expect(writes).toBe(0);
  }finally{await db.query('DELETE FROM live_analyses WHERE id=$1',[id]);await db.end();}
 });
