@@ -6,9 +6,10 @@ export const analysisStages=[
  {status:'analyzing',label:'属性・関心を分析中',short:'分析',description:'公開記述をもとに、属性・関心と広告案件の条件との接点を整理しています。'},
  {status:'completed',label:'分析完了',short:'結果',description:'結果を確認できます。不明や非公開の人も対象人数に含まれます。'},
 ] as const;
-export function statusLabel(status:string){return analysisStages.find(s=>s.status===status)?.label??({manual_check_required:'管理者の確認が必要',budget_stopped:'管理者の確認が必要'}[status]??'状態を確認中');}
+export function statusLabel(status:string){return analysisStages.find(s=>s.status===status)?.label??({cancelling:'停止処理中',cancelled:'停止済み',manual_check_required:'管理者の確認が必要',budget_stopped:'管理者の確認が必要'}[status]??'状態を確認中');}
 export default function AnalysisProgress({status,error,progress,profileProgress}:{status:string;error:string|null;progress?:{completed:number;total:number};profileProgress?:{completed:number;total:number}}){
  const index=analysisStages.findIndex(stage=>stage.status===status);
+ if(status==='cancelled'||status==='cancelling')return <div className="analysis-progress"><strong role="status">{statusLabel(status)}</strong><p>{status==='cancelled'?'分析を停止しました。':'停止を受け付けました。実行中の処理の終了を確認しています。'}</p></div>;
  const stopped=['manual_check_required','budget_stopped'].includes(status);
  return <div className={`analysis-progress ${stopped?'is-stopped':''} ${status==='completed'?'is-completed':''}`}>
   <div className="analysis-progress-heading">{stopped?<AlertCircle size={22}/>:status==='completed'?<Check size={22}/>:<Loader2 className="spin" size={22}/>}<strong role="status" aria-live="polite">{statusLabel(status)}</strong></div>

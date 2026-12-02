@@ -194,3 +194,17 @@ it('accepts only the known profile fee with the optional About fee explicitly di
  const unknown=structuredClone(actor);Object.assign(unknown.pricingInfos[0].pricingPerEvent.actorChargeEvents,{unexpected:{eventPriceUsd:0.01}});
  expect(()=>validatePricing(unknown,step)).toThrow();
 });
+
+it("aborts a running Actor on cancellation, saves its final usage and skips subsequent starts",async()=>{
+  const {client,start}=fakeClient();
+  const run={id:'running',status:'RUNNING',usageTotalUsd:0.003};
+  start.mockImplementationOnce(async()=>run as any);
+  const abort=vi.fn(async()=>{run.status='ABORTED';});
+  client.run=()=>({get:async()=>run,waitForFinish:async()=>run,abort,delete:async()=>{}});
+  const journal:any={runs:[]};
+  const check=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(Error('LIVE_CANCELLED'));
+  await expect(executeProbe(client,plan,journal,async()=>{},undefined,check)).rejects.toThrow('LIVE_CANCELLED');
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(abort).toHaveBeenCalledTimes(1);
+  expect(journal.runs[0]).toMatchObject({costUsd:0.003,cleanup:'deleted'});
+});

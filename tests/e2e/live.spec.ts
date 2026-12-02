@@ -116,3 +116,25 @@ test('a stale quote cannot silently turn a requested 200-person check into 1000 
  await page.goto('/analyze?sample=200');await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');await page.getByLabel('広告案件の要件').fill('旅行のPR');
  await page.getByRole('button',{name:'200人上限で検証する'}).click();await expect(page.getByRole('alert').filter({hasText:'分析する人数を確認できませんでした'})).toContainText('分析する人数を確認できませんでした');expect(starts).toBe(0);
 });
+
+test('stops the selected analysis from history and keeps it stopped after reloading',async({page,context,baseURL})=>{
+ await fixtureSession(context,baseURL);
+ const url='https://www.instagram.com/p/FIXTURE_ONLY/';
+ const rows=[{id:crypto.randomUUID(),createdAt:new Date().toISOString(),status:'analyzing',url,report:null,error:null}];
+ let stops=0;
+ await page.route('**/api/live-analyses**',async route=>{
+   if(route.request().method()==='POST'){
+     expect(new URL(route.request().url()).pathname).toBe('/api/live-analyses/'+rows[0].id+'/cancel');
+     stops++;rows[0].status='cancelled';
+     return route.fulfill({json:{ok:true}});
+   }
+   return route.fulfill({json:rows});
+ });
+ await page.goto('/analyze/history');
+ await page.getByRole('button',{name:'分析を停止する'}).click();
+ await expect(page.getByRole('status').filter({hasText:'停止済み'})).toBeVisible();
+ await page.reload();
+ await expect(page.getByRole('status').filter({hasText:'停止済み'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'分析を停止する'})).toHaveCount(0);
+ expect(stops).toBe(1);
+});
