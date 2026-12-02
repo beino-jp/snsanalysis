@@ -1,7 +1,7 @@
 import {query, transaction} from '../db';
 import {retainedCostCeiling} from './ai-budget';
 
-export const cancellationStatuses = ['cancelling', 'cancelled'];
+export const cancellationStatuses = ['cancelling', 'cancelled', 'cancel_check_required'];
 export const activeStatuses = ['queued', 'acquiring', 'profiles', 'analyzing'];
 export class LiveCancellation extends Error {
   readonly interruptedKeys: string[] = [];
@@ -28,7 +28,7 @@ async function finalize(q:typeof query, row:Record<string,any>, acknowledgedKeys
     catch { /* Incomplete provider usage requires reconciliation. */ }
   }
   if(cost===null){
-    await q("UPDATE live_analyses SET status='cancelled', completed_at=now(), error='停止済み。未確定の利用額を確認してください。' WHERE id=$1",[row.id]);
+    await q("UPDATE live_analyses SET status='cancel_check_required', error='外部処理の終了状況と未確定の利用額を確認してください。' WHERE id=$1",[row.id]);
     return;
   }
   const yen = Math.ceil(cost*300);
@@ -52,7 +52,7 @@ export async function cancelOwnedLive(owner:string,id:string){
 export async function finishCancellation(id:string, acknowledgedKeys:readonly string[] = []){
   let cancelled = false;
   await transaction(async q=>{
-    const [row] = await q("SELECT * FROM live_analyses WHERE id=$1 AND status IN ('cancelling','cancelled') FOR UPDATE",[id]);
+    const [row] = await q("SELECT * FROM live_analyses WHERE id=$1 AND status IN ('cancelling','cancelled','cancel_check_required') FOR UPDATE",[id]);
     cancelled = !!row;
     if(row?.status==='cancelling') await finalize(q,row,acknowledgedKeys);
   });

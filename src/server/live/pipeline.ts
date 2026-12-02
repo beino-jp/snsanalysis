@@ -35,7 +35,7 @@ export async function liveCheckpoint(id:string){
 async function save(id:string,state:any){await query('UPDATE live_analyses SET checkpoint=$2 WHERE id=$1',[id,JSON.stringify(state)]);}
 // Durable intent precedes every paid unit. Replayed/ambiguous starts cannot call providers twice.
 export async function paidOnce(id:string,key:string,fn:()=>Promise<void>){
-  const inserted=await query("WITH allowed AS (SELECT id FROM live_analyses WHERE id=$1 AND status NOT IN ('cancelling','cancelled') FOR UPDATE) INSERT INTO live_operations(analysis_id,key,state) SELECT id,$2,'started' FROM allowed ON CONFLICT DO NOTHING RETURNING key",[id,key]);
+  const inserted=await query("WITH allowed AS (SELECT id FROM live_analyses WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required') FOR UPDATE) INSERT INTO live_operations(analysis_id,key,state) SELECT id,$2,'started' FROM allowed ON CONFLICT DO NOTHING RETURNING key",[id,key]);
   if(!inserted.length){
     await checkLiveCancellation(id);
     const old=(await query('SELECT state FROM live_operations WHERE analysis_id=$1 AND key=$2',[id,key]))[0];
@@ -79,7 +79,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
     if(profileRecovery?.unconfirmedCostCeilingUsd>0){
       const ceiling=profileRecovery.unconfirmedCostCeilingUsd;
       if(!Number.isFinite(ceiling)||ceiling<0||Math.ceil((cost+ceiling)*300)>row.ceiling_yen)throw Error('ANALYSIS_ESTIMATE_LIMIT');
-      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND status NOT IN ('cancelling','cancelled') AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,profileQuotaRecovery:state.profileQuotaRecovery,acquisitionRecovery:state.acquisitionRecovery,...state.acquisitionRecovery?{runs:state.runs}:{},previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
+      await query("UPDATE live_analyses SET status='manual_check_required',report=$2,error=$3,checkpoint=$4,completed_at=now() WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required') AND actual_yen IS NULL",[id,JSON.stringify({...finishedReport,totalCostUsd:undefined,knownCostUsd:cost,analysisFinished:true,billingPending:true,unconfirmedCostCeilingUsd:ceiling}), '分析は完了しました。過去の取得費用は管理者が確認中です。',JSON.stringify({status:'completed',scopeMode:state.scopeMode,executionVersion:2,campaign:{brief:state.campaign?.brief},billingPending:true,profileQuotaRecovery:state.profileQuotaRecovery,acquisitionRecovery:state.acquisitionRecovery,...state.acquisitionRecovery?{runs:state.runs}:{},previousProfileRuns:state.previousProfileRuns,profileJournal:state.profileJournal,discardedProfileRuns:state.discardedProfileRuns,aiCostUsd:state.aiCostUsd,aiUsage:state.aiUsage,aiQuality,aiContinuation:state.aiContinuation,analysisContinuation:state.analysisContinuation,completionCounts:{people:people.length,profiles:profileCoverage(state).received}})]);
       return;
     }
     await settleLive(id,cost,finishedReport);
@@ -129,7 +129,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
       activeLikesRecoveryPlan(row,operations);
       const ledger=(await query('SELECT spent_yen,reserved_yen FROM live_budget_months WHERE period=$1',[row.period]))[0];
       if(!ledger||ledger.reserved_yen<3000||ledger.spent_yen+ledger.reserved_yen>liveLimits().monthly)throw Error('LIKES_RECOVERY_UNAVAILABLE');
-      await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1 AND status NOT IN ('cancelling','cancelled')",[id]);
+      await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required')",[id]);
       const plan=engagementPlan(row.url,true),likes=plan.steps.find(s=>s.key==='likes')!;
       await executeProbe(client,{...plan,steps:[likes],maxChargeUsd:likes.cap},state,persist,async(key:string,items:any[])=>{
         if(key!=='likes')throw Error('ACQUISITION_STEP_INVALID');
@@ -138,7 +138,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
         await persist();
       },checkActive);
     } else if(stage==='acquire'){
-      await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1 AND status NOT IN ('cancelling','cancelled')",[id]);
+      await query("UPDATE live_analyses SET status='acquiring' WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required')",[id]);
       const engagement=isEngagementScope(state.scopeMode);
       // The sample recovery guard verified the empty Actor journal and any completed planning call.
       const reusePreflight=small&&!!state.recovery;
@@ -173,13 +173,13 @@ export async function runLiveStage(id:string,stage:LiveStage){
     } else if(stage==='profile-setup'){
       if(state.profileJournal||state.profileInputs)throw Error('PROFILE_PROTOCOL_INVALID');
       state.profileJournal={status:'created',runs:[]};state.profileInputs=[];state.profilePreflightPeople=0;
-      await query("UPDATE live_analyses SET status='profiles' WHERE id=$1 AND status NOT IN ('cancelling','cancelled')",[id]);await persist();
+      await query("UPDATE live_analyses SET status='profiles' WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required')",[id]);await persist();
     } else if(stage==='profile-finish'){
       if(state.profileJournal?.runs?.length!==profileBatchCount(state.names?.length??0)||state.profileJournal.runs.some((r:any)=>r.status!=='verified'||r.cleanup!=='deleted'||!Number.isFinite(r.costUsd)))throw Error('PROFILE_PHASE_INCOMPLETE');
       if(profileRecovery&&state.profilePreflightPeople!==state.names.length)throw Error('PROFILE_PHASE_INCOMPLETE');
       state.profileJournal.status='completed';await persist();
     } else if(stage==='profiles'||profileBatch!==null){
-      await query("UPDATE live_analyses SET status='profiles' WHERE id=$1 AND status NOT IN ('cancelling','cancelled')",[id]);
+      await query("UPDATE live_analyses SET status='profiles' WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required')",[id]);
       if(stage==='profiles')state.profileInputs=[];
       if(!state.names?.length){await persist();return;}
       if(stage==='profiles')state.profileJournal={status:'created',runs:[]};
@@ -210,7 +210,7 @@ export async function runLiveStage(id:string,stage:LiveStage){
       }
     } else {
       if(durableProfiles&&state.profileJournal?.status!=='completed')throw Error('PROFILE_PHASE_INCOMPLETE');
-      await query("UPDATE live_analyses SET status='analyzing' WHERE id=$1 AND status NOT IN ('cancelling','cancelled')",[id]);
+      await query("UPDATE live_analyses SET status='analyzing' WHERE id=$1 AND status NOT IN ('cancelling','cancelled','cancel_check_required')",[id]);
       const username=state.names[stage];
       if(!username)return;
       if(state.audience.people.some((p:any)=>p.username===username))return;
@@ -238,6 +238,6 @@ export async function runLiveStage(id:string,stage:LiveStage){
 }
 export async function stopLive(id:string){
   // Unknown charges keep the entire reservation. No automatic rerun or cancellation refund.
-  const stopped=await query("UPDATE live_analyses SET status='manual_check_required',error=$2 WHERE id=$1 AND status NOT IN ('completed','cancelling','cancelled') RETURNING id",[id,'処理を停止しました。費用と保存状況の確認が必要です。再実行せず管理者へお問い合わせください。']);
+  const stopped=await query("UPDATE live_analyses SET status='manual_check_required',error=$2 WHERE id=$1 AND status NOT IN ('completed','cancelling','cancelled','cancel_check_required') RETURNING id",[id,'処理を停止しました。費用と保存状況の確認が必要です。再実行せず管理者へお問い合わせください。']);
   if(!stopped.length) await finishCancellation(id);
 }

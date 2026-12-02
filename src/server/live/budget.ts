@@ -69,7 +69,7 @@ export async function settleLive(id:string,costUsd:number,report:unknown){
   await transaction(async q=>{
     const r=(await q('SELECT * FROM live_analyses WHERE id=$1 FOR UPDATE',[id]))[0];
     if(!r)throw Error('NOT_FOUND');
-    if(r.actual_yen!==null||['cancelling','cancelled'].includes(r.status))return;
+    if(r.actual_yen!==null||['cancelling','cancelled','cancel_check_required'].includes(r.status))return;
     await q('UPDATE live_budget_months SET reserved_yen=reserved_yen-$2,spent_yen=spent_yen+$3 WHERE period=$1',[r.period,r.ceiling_yen,yen]);
     await q("UPDATE live_analyses SET status=$2,actual_yen=$3,cost_usd=$4,report=$5,checkpoint='{}',completed_at=now() WHERE id=$1",[id,yen>r.ceiling_yen?'budget_stopped':'completed',yen,costUsd,JSON.stringify(report)]);
   });

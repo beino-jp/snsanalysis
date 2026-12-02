@@ -43,7 +43,8 @@ describe.skipIf(process.env.RUN_DB_TESTS!=='true')('live cancellation',()=>{
   it('retains an ambiguous provider charge for reconciliation',async()=>{
     await expect(paidOnce(id,'acquire',async()=>{await cancelOwnedLive(owner,id);throw Error('timeout');})).rejects.toThrow('timeout');
     expect(await finishCancellation(id)).toBe(true);
-    expect(await row()).toEqual({status:'cancelled',actual_yen:null});
+    expect(await row()).toEqual({status:'cancel_check_required',actual_yen:null});
+    await expect(checkLiveCancellation(id)).rejects.toThrow('LIVE_CANCELLED');
     expect((await ledger()).reserved_yen).toBe(300);
   });
 });
