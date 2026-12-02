@@ -2,7 +2,9 @@ import {audienceCounts,restrictAudienceInterests,type AudiencePerson} from '../.
 import {aggregateCampaign,savedIceAssessment,type CampaignAssessment} from '../../domain/live-campaign';
 import {interestLabel} from '../../domain/interest-label';
 import {groupInterests,type InterestGroup} from '../../domain/interest-groups';
+import {interestBenchmark} from './interest-benchmark';
 export type AudienceAggregate={
+ interestBenchmark?:ReturnType<typeof interestBenchmark>;
  genderAge?:{gender:string;age:string;count:number}[];
  analyzedPeople:number;gender:Record<string,number>;age:Record<string,number>;interestPeople:number;
  interests:{label:string;count:number}[];privatePeople:number;insufficientPeople:number;interestGroups?:InterestGroup[];
@@ -24,7 +26,7 @@ function aggregate(people:AudiencePerson[]):AudienceAggregate{
  for(const person of people)for(const value of new Set(person.interests.map(f=>interestLabel(f.value))))interests.set(value,(interests.get(value)??0)+1);
  const cross=new Map<string,{gender:string;age:string;count:number}>();
  for(const person of people){const gender=person.gender.value,age=person.age.value,key=gender+'|'+age;cross.set(key,{gender,age,count:(cross.get(key)?.count??0)+1});}
- return {genderAge:[...cross.values()],analyzedPeople:people.length,gender:audienceCounts(people,'gender'),age:audienceCounts(people,'age'),interestPeople:people.filter(person=>person.interests.length>0).length,
+ return {interestBenchmark:interestBenchmark(people),genderAge:[...cross.values()],analyzedPeople:people.length,gender:audienceCounts(people,'gender'),age:audienceCounts(people,'age'),interestPeople:people.filter(person=>person.interests.length>0).length,
   interests:[...interests].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ja')).map(([label,count])=>({label,count})),interestGroups:groupInterests(people),
   privatePeople:people.filter(person=>person.status==='private').length,insufficientPeople:people.filter(person=>person.status==='insufficient').length};
 }
