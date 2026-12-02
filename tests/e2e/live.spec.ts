@@ -114,5 +114,5 @@ test('a stale quote cannot silently turn a requested 200-person check into 1000 
   if(route.request().method()==='POST'){starts++;return route.abort();}return route.fulfill({json:[]});
  });
  await page.goto('/analyze?sample=200');await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');await page.getByLabel('広告案件の要件').fill('旅行のPR');
- await page.getByRole('button',{name:'200人上限で検証する'}).click();await expect(page.getByRole('alert')).toContainText('分析する人数を確認できませんでした');expect(starts).toBe(0);
+ await page.getByRole('button',{name:'200人上限で検証する'}).click();await expect(page.getByRole('alert').filter({hasText:'分析する人数を確認できませんでした'})).toContainText('分析する人数を確認できませんでした');expect(starts).toBe(0);
 });
