@@ -42,10 +42,10 @@ it('puts the bounded campaign finding before demographics without scoring PR suc
  expect(html).toContain('1.9%');expect(html).not.toContain('不明 <strong>1,003人</strong>');
  expect(html.indexOf('旅行・お出かけ')).toBeLessThan(html.indexOf('その他の関心'));
 });
-it('initially shows interests and demographics of the 41 matched people, while keeping the whole-population reference explicit',()=>{
+it('initially shows the full audience while keeping campaign matches selectable',()=>{
  const html=renderToStaticMarkup(createElement(LiveResults,{report:matchedAudienceFixture().report!}));
- expect(html).toContain('案件に接点がある41人の特徴');expect(html).toContain('41人中 24人');expect(html).not.toContain('1,009人中 164人');
- expect(html).toContain('反応した人全体');expect(html).toContain('1,009人');expect(html).toContain('この人たちの普段の趣味・関心');expect(html).not.toContain('不明 <strong>40人</strong>');
+ expect(html).toContain('参考：反応した人全体の特徴');expect(html).not.toContain('41人中 24人');expect(html).toContain('1,009人中 164人');
+ expect(html).toContain('反応した人全体');expect(html).toContain('1,009人');expect(html).toContain('全体の参考情報：普段の趣味・関心');expect(html).not.toContain('不明 <strong>40人</strong>');
  expect(html).not.toMatch(/private_fixture|PRIVATE_QUOTE|PRIVATE_REASON/);
 });
 it('never turns an all-unknown campaign, a zero-match result or an empty cohort into a negative score',()=>{
