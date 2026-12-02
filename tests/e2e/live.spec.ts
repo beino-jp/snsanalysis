@@ -90,3 +90,29 @@ test('an estimate above 3000 yen never sends a start request and requirements st
  expect(starts).toBe(0);await expect(page.getByLabel('広告案件の要件')).toBeEditable();
  await expect(page.getByRole('checkbox')).toHaveCount(0);
 });
+
+for(const width of [1440,375])test(`200-person check keeps its selection through quote and one start at ${width}px`,async({page,context,baseURL})=>{
+ await fixtureSession(context,baseURL);await page.setViewportSize({width,height:1000});let starts=0,quotes=0;
+ const url='https://www.instagram.com/p/FIXTURE_ONLY/',brief='旅行のPR';
+ await page.route('**/api/live-analyses**',route=>{
+  const request=route.request();
+  if(request.url().endsWith('/quote')){quotes++;expect(request.postDataJSON()).toMatchObject({sampleSize:200,url,campaignBrief:brief});return route.fulfill({json:{url,scopeMode:'available_likes',sampleSize:200,scope:'200人上限',note:'fixture',canStart:true}});}
+  if(request.method()==='POST'){starts++;expect(request.postDataJSON()).toMatchObject({sampleSize:200,scopeMode:'available_likes',url,campaignBrief:brief});return route.fulfill({json:{id:'sample-fixture'}});}
+  return route.fulfill({json:[]});
+ });
+ await page.goto('/analyze?sample=200&url='+encodeURIComponent(url)+'&brief='+encodeURIComponent(brief));
+ await expect(page.getByLabel('分析する人数')).toHaveValue('200');await expect(page.getByLabel('Instagramの公開投稿URL')).toHaveValue(url);await expect(page.getByLabel('広告案件の要件')).toHaveValue(brief);
+ await expect(page.locator('.analysis-scope-note')).toContainText('いいね最大180人');await expect(page.locator('.analysis-scope-note')).toContainText('200人未満');
+ expect(starts).toBe(0);await page.getByRole('button',{name:'200人上限で検証する'}).click();
+ await expect(page.getByText('開始の受付は完了しています。最新の履歴を確認中です。開始ボタンをもう一度押す必要はありません。')).toBeVisible();expect(starts).toBe(1);expect(quotes).toBe(1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+test('a stale quote cannot silently turn a requested 200-person check into 1000 people',async({page,context,baseURL})=>{
+ await fixtureSession(context,baseURL);let starts=0;
+ await page.route('**/api/live-analyses**',route=>{
+  if(route.request().url().endsWith('/quote'))return route.fulfill({json:{url:'https://www.instagram.com/p/FIXTURE_ONLY/',scopeMode:'available_likes',scope:'旧応答',note:'fixture',canStart:true}});
+  if(route.request().method()==='POST'){starts++;return route.abort();}return route.fulfill({json:[]});
+ });
+ await page.goto('/analyze?sample=200');await page.getByLabel('Instagramの公開投稿URL').fill('https://www.instagram.com/p/FIXTURE_ONLY/');await page.getByLabel('広告案件の要件').fill('旅行のPR');
+ await page.getByRole('button',{name:'200人上限で検証する'}).click();await expect(page.getByRole('alert')).toContainText('分析する人数を確認できませんでした');expect(starts).toBe(0);
+});

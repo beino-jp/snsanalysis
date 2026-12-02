@@ -14,6 +14,7 @@ export type LiveReportView=LiveAggregate&{
  textCoverage?:{version:1;total:number;unavailable:number;private:number;privateWithText:number;publicWithText:number;publicWithoutText:number;withPosts:number;withComments?:number;budgetLimited:number;audited:number};
  ai?:{provider:'openai';model:'gpt-4.1-mini';calls:number};
  scopeMode?:'comments'|'comments_and_likes'|'available_likes';
+ sampleSize?:200;
  displayedLikes:number;displayedComments:number;commentRecords:number;uniqueCommenters:number;
  engagement?:{likerLimit?:number;likerRecords:number;identifiedLikers:number;unidentifiedLikers:number;commentPeople:number;bothPeople:number;likersStatus:'received'|'empty_or_unavailable'};
  cohorts?:{comments:LiveAggregate;likes:LiveAggregate};
@@ -41,6 +42,7 @@ export function liveView(row:Record<string,any>){
   const matched=report.campaignAssessment?new Set(assessment.people.filter(p=>p.findings.some(f=>f.status==='match')).map(p=>p.username)):null;
   const summarize=(subset:AudiencePerson[]):LiveAggregate=>({...aggregate(subset),campaign:campaign(subset),...matched?{matchedAudience:aggregate(subset.filter(p=>matched.has(p.username)))}:{}});
   publicReport={...summarize(people),scopeMode:report.scopeMode==='available_likes'?'available_likes':report.scopeMode==='comments_and_likes'?'comments_and_likes':'comments',displayedLikes:report.displayedLikes,displayedComments:report.displayedComments,commentRecords:report.commentRecords,uniqueCommenters:report.uniqueCommenters};
+  if(report.sampleSize===200&&people.length<=200)publicReport.sampleSize=200;
   const quality=report.aiQuality;
   if(quality&&[quality.retried,quality.incomplete,quality.refused].every(n=>Number.isInteger(n)&&n>=0&&n<=people.length)&&quality.refused<=quality.incomplete)publicReport.aiQuality={retried:quality.retried,incomplete:quality.incomplete,refused:quality.refused};
   const coverage=report.profileCoverage;
@@ -54,7 +56,7 @@ export function liveView(row:Record<string,any>){
   if(['comments_and_likes','available_likes'].includes(report.scopeMode)&&Array.isArray(report.engagements?.comments)&&Array.isArray(report.engagements?.likes)){
    const comments=new Set<string>(report.engagements.comments),likes=new Set<string>(report.engagements.likes);
    const commentPeople=people.filter(person=>comments.has(person.username)),likePeople=people.filter(person=>likes.has(person.username));
-   publicReport.engagement={likerLimit:report.scopeMode==='available_likes'?1000:20,likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
+   publicReport.engagement={likerLimit:publicReport.sampleSize===200?180:report.scopeMode==='available_likes'?1000:20,likerRecords:report.likerRecords,identifiedLikers:likePeople.length,unidentifiedLikers:report.unidentifiedLikers??0,commentPeople:commentPeople.length,bothPeople:people.filter(person=>comments.has(person.username)&&likes.has(person.username)).length,likersStatus:report.likersStatus};
    publicReport.cohorts={comments:summarize(commentPeople),likes:summarize(likePeople)};
   }
  }

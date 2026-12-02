@@ -6,7 +6,7 @@ import type {LiveView} from '../server/live/view';
 import LiveResults from './live-results';
 import AnalysisShell from './analysis-shell';
 import AnalysisProgress,{statusLabel} from './analysis-progress';
-type Quote={unavailableReason?:'preparing'|null;scopeMode?:'comments'|'comments_and_likes'|'available_likes';url:string;scope:string;note:string;canStart:boolean};
+type Quote={unavailableReason?:'preparing'|null;scopeMode?:'comments'|'comments_and_likes'|'available_likes';sampleSize?:200;url:string;scope:string;note:string;canStart:boolean};
 async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  const abort=new AbortController(),cancel=()=>abort.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
  const timer=setTimeout(cancel,30000);
@@ -19,8 +19,8 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal):Promise
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 const activeStatuses=new Set(['queued','acquiring','profiles','analyzing']);
-export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolean;historyOnly?:boolean}){
- const [url,setUrl]=useState(''),[brief,setBrief]=useState('');
+export default function LiveAnalysis({enabled,historyOnly=false,initialSampleSize=1000,initialUrl='',initialBrief=''}:{enabled:boolean;historyOnly?:boolean;initialSampleSize?:200|1000;initialUrl?:string;initialBrief?:string}){
+ const [url,setUrl]=useState(initialUrl),[brief,setBrief]=useState(initialBrief),[sampleSize,setSampleSize]=useState<200|1000>(initialSampleSize);
  const [rows,setRows]=useState<LiveView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[selected,setSelected]=useState('');
  const [loading,setLoading]=useState(true),[historyError,setHistoryError]=useState(''),[startUncertain,setStartUncertain]=useState(false);
  const [startNotice,setStartNotice]=useState(''),[awaitingHistory,setAwaitingHistory]=useState(false);
@@ -55,12 +55,13 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
   event.preventDefault();if(starting.current||startUncertain||pendingStart.current)return;
   starting.current=true;setBusy(true);setError('');setStartNotice('利用枠と分析の受付状況を確認しています…');let submitted=false;
   try{
-   const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief});
+   const quote=await request<Quote>('/api/live-analyses/quote',{url,campaignBrief:brief,...sampleSize===200?{sampleSize:200}:{}});
+   if((quote.sampleSize===200)!==(sampleSize===200))throw Error('分析する人数を確認できませんでした。画面を再読み込みしてください。分析は開始していません。');
    if(quote.canStart!==true)throw Error(quote.unavailableReason==='preparing'?'取得範囲の拡張を準備しています。保存済みの結果は分析履歴から確認できます。':'現在は新しい分析を受け付けられません。進行中の分析の完了を待つか、管理者へお問い合わせください。');
    setUrl(quote.url);
    key.current=crypto.randomUUID();submitted=true;
    setStartNotice('分析の開始を登録しています…');
-   const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief});
+   const result=await request<{id:string}>('/api/live-analyses',{url:quote.url,requestKey:key.current,scopeMode:quote.scopeMode,campaignBrief:brief,...sampleSize===200?{sampleSize:200}:{}});
    if(typeof result?.id!=='string'||!result.id.trim())throw Error('START_RESPONSE_INVALID');
    setSelected(result.id);
    const existing=rows.find(row=>row.id===result.id);
@@ -96,8 +97,9 @@ export default function LiveAnalysis({enabled,historyOnly=false}:{enabled:boolea
      <label htmlFor="campaign-brief">広告案件の要件</label><textarea id="campaign-brief" rows={5} minLength={5} maxLength={1500} required aria-describedby="campaign-help" disabled={busy||startUncertain} value={brief} onChange={event=>setBrief(event.target.value)} placeholder="例：親子向けアイススケートイベントのPR。子育て中の人に届いたか確認したい。"/>
      <p className="form-hint" id="campaign-help">商品・イベント名と、確認したいことだけでも分析できます。例：「旅行のPR」。届けたい人・期間・含めたい条件・除きたい条件が具体的なほど、照合する観点や基準も具体的になります。公開情報に根拠がない項目は不明として扱います。</p>
      <details className="analysis-brief-example"><summary>条件を詳しく書く記入例を見る</summary><p>{ICE_CAMPAIGN_BRIEF}</p></details>
-     <p className="analysis-scope-note">取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。重複と投稿者本人を除き、公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
-     <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<5}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':'この案件で分析する'}<ArrowRight size={18}/></button>
+     <label htmlFor="analysis-size">分析する人数</label><select id="analysis-size" value={sampleSize} disabled={busy||startUncertain||awaitingHistory} onChange={event=>setSampleSize(event.target.value==='200'?200:1000)}><option value="200">200人上限で小さく検証</option><option value="1000">いいね最大1,000人で分析</option></select>
+     <p className="analysis-scope-note">{sampleSize===200?'200人上限の検証です。いいね最大180人とコメント最大20件を取得します。重複・投稿者本人の除外や取得状況により、200人未満になる場合があります。':'取得可能ないいねを最大1,000人まで、コメントを最大20件取得します。表示いいね数の全件取得は保証できません。'}公開情報のある範囲で性別・年代・関心と案件との接点を分析します。</p>
+     <button className="btn primary" disabled={!enabled||busy||startUncertain||awaitingHistory||!url.trim()||brief.trim().length<5}>{busy?'分析を受け付けています…':awaitingHistory?'受付済み・履歴を確認中':sampleSize===200?'200人上限で検証する':'この案件で分析する'}<ArrowRight size={18}/></button>
     </form>
     <p className="form-hint">開始後に画面を閉じても処理は続きます。</p>
    </section>}

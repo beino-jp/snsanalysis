@@ -5,8 +5,9 @@ import { validateUrl } from '../jobs';
 import {campaignBrief} from '../../domain/live-campaign';
 import {AVAILABLE_LIKES_SCOPE,isEngagementScope} from './engagement-plan';
 import {estimateLive,requireEstimateWithinLimit} from './estimate';
+import {isSmallSample,SAMPLE_RESERVATION_YEN} from '../../domain/live-sample';
 export const LIVE_CEILING_YEN = 300;
-export const liveRequest = z.object({url:z.string().max(500),requestKey:z.string().uuid(),confirmed:z.literal(true).optional(),campaignBrief:campaignBrief.optional(),scopeMode:z.enum(['comments','comments_and_likes','available_likes']).optional()});
+export const liveRequest = z.object({url:z.string().max(500),requestKey:z.string().uuid(),confirmed:z.literal(true).optional(),campaignBrief:campaignBrief.optional(),scopeMode:z.enum(['comments','comments_and_likes','available_likes']).optional(),sampleSize:z.literal(200).optional()}).refine(input=>input.sampleSize===undefined||input.scopeMode===AVAILABLE_LIKES_SCOPE,'SAMPLE_SCOPE_INVALID');
 const budgetPeriod=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
 export async function expandedBudgetReady(){
   const row=(await query("SELECT pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND r.relname='live_analyses' AND c.conname='live_analyses_ceiling_yen_check' AND c.convalidated=true"))[0];
@@ -32,9 +33,10 @@ export function liveUrl(value:string){
 }
 export async function reserveLive(owner:string,input:z.infer<typeof liveRequest>) {
   const {monthly}=liveLimits(),url=liveUrl(input.url);
-  const expanded=input.scopeMode===AVAILABLE_LIKES_SCOPE,ceiling=expanded?3000:LIVE_CEILING_YEN;
+  const expanded=input.scopeMode===AVAILABLE_LIKES_SCOPE,small=isSmallSample(input.sampleSize),ceiling=small?SAMPLE_RESERVATION_YEN:expanded?3000:LIVE_CEILING_YEN;
+  if(small&&!expanded)throw Error('SAMPLE_SCOPE_INVALID');
   if(expanded&&!await expandedBudgetReady())throw Error('EXPANDED_SETUP_REQUIRED');
-  const estimate=estimateLive(url,isEngagementScope(input.scopeMode),!!input.campaignBrief,expanded);
+  const estimate=estimateLive(url,isEngagementScope(input.scopeMode),!!input.campaignBrief,expanded,input.sampleSize);
   requireEstimateWithinLimit(estimate);
   if(estimate>ceiling)throw Error('RESERVATION_TOO_SMALL');
   const email=owner.toLowerCase();
@@ -44,18 +46,18 @@ export async function reserveLive(owner:string,input:z.infer<typeof liveRequest>
     await q('INSERT INTO live_budget_months(period) VALUES($1) ON CONFLICT DO NOTHING',[period]);
     const ledger=(await q('SELECT * FROM live_budget_months WHERE period=$1 FOR UPDATE',[period]))[0];
     const scope=input.scopeMode??'comments';
-    const old=(await q("SELECT id,url,COALESCE(checkpoint->>'scopeMode',report->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief',report->'campaignAssessment'->>'brief','') AS brief FROM live_analyses WHERE owner_email=$1 AND request_key=$2",[email,input.requestKey]))[0];
-    if(old){if(old.url!==url||old.scope!==scope||old.brief!==(input.campaignBrief??''))throw Error('REQUEST_KEY_CONFLICT');result={id:old.id,created:false};return;}
+    const old=(await q("SELECT id,url,COALESCE(checkpoint->>'sampleSize',report->>'sampleSize','') AS sample,COALESCE(checkpoint->>'scopeMode',report->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief',report->'campaignAssessment'->>'brief','') AS brief FROM live_analyses WHERE owner_email=$1 AND request_key=$2",[email,input.requestKey]))[0];
+    if(old){if(old.url!==url||old.scope!==scope||old.sample!==(small?'200':'')||old.brief!==(input.campaignBrief??''))throw Error('REQUEST_KEY_CONFLICT');result={id:old.id,created:false};return;}
     // liveView displays these results as completed. Pending billing retains the
     // old reservation, but must not silently turn a new request into the old run.
-    const active=(await q(`SELECT id,COALESCE(checkpoint->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief','') AS brief
+    const active=(await q(`SELECT id,COALESCE(checkpoint->>'sampleSize','') AS sample,COALESCE(checkpoint->>'scopeMode','comments') AS scope,COALESCE(checkpoint->'campaign'->>'brief','') AS brief
       FROM live_analyses WHERE owner_email=$1 AND url=$2 AND status NOT IN ('completed','cancelled')
       AND NOT COALESCE(status='manual_check_required' AND report @> '{"source":"server-analysis","analysisFinished":true,"billingPending":true}'::jsonb,false)
       LIMIT 1`,[email,url]))[0];
-    if(active){if(active.scope!==scope||active.brief!==(input.campaignBrief??''))throw Error('ANALYSIS_SCOPE_CONFLICT');result={id:active.id,created:false};return;}
+    if(active){if(active.scope!==scope||active.sample!==(small?'200':'')||active.brief!==(input.campaignBrief??''))throw Error('ANALYSIS_SCOPE_CONFLICT');result={id:active.id,created:false};return;}
     if(ledger.spent_yen+ledger.reserved_yen+ceiling>monthly)throw Error('MONTHLY_BUDGET_LIMIT');
     const id=randomUUID();
-    await q('INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,checkpoint) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,email,input.requestKey,url,period,ceiling,JSON.stringify({...expanded?{executionVersion:2}:{},...isEngagementScope(scope)?{scopeMode:scope}:{},...input.campaignBrief?{campaign:{brief:input.campaignBrief},estimatedYen:estimate}:{}})]);
+    await q('INSERT INTO live_analyses(id,owner_email,request_key,url,period,ceiling_yen,checkpoint) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,email,input.requestKey,url,period,ceiling,JSON.stringify({...expanded?{executionVersion:2}:{},...small?{sampleSize:200}:{},...isEngagementScope(scope)?{scopeMode:scope}:{},...input.campaignBrief?{campaign:{brief:input.campaignBrief},estimatedYen:estimate}:{}})]);
     await q('UPDATE live_budget_months SET reserved_yen=reserved_yen+$2 WHERE period=$1',[period,ceiling]);
     result={id,created:true};
   });
