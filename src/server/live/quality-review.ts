@@ -13,7 +13,7 @@ export function qualityReplay(state:any){
  if(state.evidenceVersion!==2||names.some(name=>!Object.hasOwn(state.qualityInputs??{},name)))return undefined;
  return replaySchema.parse({version:1,reference:state.startedAt,people:names.map(username=>state.qualityInputs[username])});
 }
-export function reviewQuality(report:any){
+export function reviewDemographics(report:any){
  const parsed=replaySchema.safeParse(report?.qualityReplay),audience=z.array(audiencePerson).max(1020).safeParse(report?.audience?.people);
  if(!parsed.success||!audience.success)return null;
  const replay=parsed.data,people=audience.data,names=new Set(people.map(p=>p.username));
@@ -28,5 +28,8 @@ export function reviewQuality(report:any){
   if(input.sources.some(s=>s.field==='comment'))comments++;
   return next;
  });
- return {version:1 as const,people:reviewed.length,previousGender:people.filter(p=>p.gender.value!=='不明').length,previousAge:people.filter(p=>p.age.value!=='不明').length,reviewedGender:gender,reviewedAge:age,changed,withComments:comments};
+ return {reviewed,summary:{version:1 as const,people:reviewed.length,previousGender:people.filter(p=>p.gender.value!=='不明').length,previousAge:people.filter(p=>p.age.value!=='不明').length,reviewedGender:gender,reviewedAge:age,changed,withComments:comments}};
+}
+export function reviewQuality(report:any){
+ return reviewDemographics(report)?.summary??null;
 }

@@ -12,12 +12,12 @@ export function campaignFitScore(campaign:Campaign|undefined){
  if(!valid)return null;
  const criteria=campaign.criteria.map(c=>{
   const determined=c.matched+c.notMatched;
-  return {id:c.id,determined,score:determined?Math.round(c.matched/determined*100):null};
+  return {id:c.id,determined,score:determined>=30&&determined*2>=total?Math.round(c.matched/determined*100):null};
  });
  const scored=campaign.criteria.filter(c=>c.matched+c.notMatched>0);
  const determined=criteria.reduce((sum,c)=>sum+c.determined,0),possible=total*criteria.length;
  const coverage=determined/possible*100,evaluablePeople=total-campaign.unknownPeople;
- const score=scored.length?Math.round(scored.reduce((sum,c)=>sum+c.matched/(c.matched+c.notMatched)*100,0)/scored.length):null;
+ const score=criteria.every(c=>c.score!==null)?Math.round(scored.reduce((sum,c)=>sum+c.matched/(c.matched+c.notMatched)*100,0)/scored.length):null;
  return {score,coverage,determined,possible,evaluablePeople,scoredCriteria:scored.length,totalCriteria:criteria.length,criteria,
-  reference:coverage<50||scored.length<criteria.length||evaluablePeople<30};
+  reference:score===null};
 }

@@ -112,3 +112,12 @@ it('accepts a full labeled Japanese birth date but rejects invalid or conflictin
  expect(run('誕生日：1990年2月30日').age.value).toBe('不明');
  expect(run('生年月日：1990年3月21日。生年：2008年').age.value).toBe('不明');
 });
+it.each([['【性別】女性。年齢：満32歳','女性','30代'],['２６歳・女性','女性','20代'],['男性 / 40代後半','男性','40代'],['30代女子です','女性','30代'],["I'm in my 40s",'不明','40代'],['1996年12月生まれ','不明','20代'],['私は今日で36歳になりました','不明','30代']])('reads a complete explicit profile statement: %s',(text,gender,age)=>{
+ expect(run(text)).toMatchObject({gender:{value:gender},age:{value:age}});
+});
+it.each(['30代女子向け','女性 / 25歳の娘','「26歳・女性」','1996年13月生まれ','私は今日で25歳になりますか','40代男子募集','男性 / 40代後半ではありません'])('keeps ambiguous or third-party profile statements unknown: %s',text=>{
+ expect(run(text)).toMatchObject({gender:{value:'不明'},age:{value:'不明'}});
+});
+it.each([['平成8年生まれ','不明'],['昭和60年生まれ','40代'],['25 y/o','20代'],['息子は25 y/o','不明']])('resolves a written age or era year only when unambiguous: %s',(text,age)=>{
+ expect(run(text).age.value).toBe(age);
+});

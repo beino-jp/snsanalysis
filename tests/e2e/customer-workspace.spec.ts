@@ -205,7 +205,7 @@ for(const width of [1440,375])test(`PR outcome explains the subset and cohort fi
  await expect(result.getByLabel('分析対象の範囲')).toContainText('投稿のいいね 6,400件 のうち、今回調べたのは 1,000人');await expect(scope).toContainText('6,400件');await expect(scope).toContainText('このうち 1,000人 を今回の分析対象に');await expect(scope).toContainText('重複を除いた分析対象 1,009人');
  await expect(outcome).toContainText('1,009人中 19人');await expect(outcome).toContainText('来場・購買・問い合わせなどの実績は未取得');
  const fit=outcome.getByRole('region',{name:'案件適合スコア'});
- await expect(fit.locator('.live-fit-points>p>strong')).toHaveText('100');await expect(fit).toContainText('参考スコア');
+ await expect(fit).not.toContainText('/ 100点');await expect(fit).toContainText('採点保留');
  await expect(fit).toContainText('情報の充足度 0.8%');await expect(fit).toContainText('1,009人 × 3条件');
  await expect(fit.getByRole('progressbar')).toHaveAttribute('max','100');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -217,12 +217,12 @@ for(const width of [1440,375])test(`PR outcome explains the subset and cohort fi
  await page.screenshot({path:`test-results/pr-outcome-${width}-all.png`,fullPage:true});
  await result.getByRole('button',{name:'いいねした人1,000人',exact:true}).click();await expect(outcome).toContainText('1,000人中 18人');await expect(scope).toContainText('6,400件');
  await result.getByRole('button',{name:'コメントした人15人',exact:true}).click();await expect(outcome).toContainText('15人中 2人');
- await expect(fit).toContainText('採点できた条件：2 / 3');await expect(fit).toContainText('情報の充足度 6.7%');await expect(fit).toContainText('案件全体の適合は未確定');
+ await expect(fit).toContainText('1人以上を判断できた条件：2 / 3');await expect(fit).toContainText('情報の充足度 6.7%');await expect(fit).toContainText('案件全体の適合は未確定');
  await expect(result.getByRole('region',{name:'性別',exact:true})).toContainText('不明 15人');
  await result.getByRole('button',{name:'全員1,009人',exact:true}).click();
  const unavailable={...row,report:{...row.report!,campaign:{...row.report!.campaign!,matchedPeople:0,unknownPeople:1009,criteria:row.report!.campaign!.criteria.map(c=>({...c,matched:0,notMatched:0,unknown:1009}))}}};
  row.report=unavailable.report;await page.getByRole('button',{name:'状態を更新'}).click();await expect(outcome).toContainText('案件との接点を判断する材料が不足');
- await expect(fit.locator('.live-fit-points>p>strong')).toHaveText('—');await expect(fit).toContainText('採点保留');await expect(fit).toContainText('情報の充足度 0.0%');
+ await expect(fit).not.toContainText('/ 100点');await expect(fit).toContainText('採点保留');await expect(fit).toContainText('情報の充足度 0.0%');
  await expect(outcome).toContainText('PRの失敗を意味するものではありません');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`test-results/pr-outcome-${width}-unknown.png`,fullPage:true});expect(mutations).toBe(0);
@@ -261,7 +261,7 @@ for(const width of [1440,375])test(`marketing report shows evidence, actions, pu
  await expect(result.getByRole('heading',{name:'PRマーケティングレポート',exact:true})).toBeVisible();
  await expect(result.getByRole('region',{name:'次の施策のヒント'})).toContainText('子育てとの接点');
  await expect(result.getByRole('navigation',{name:'レポートの項目'}).getByRole('link')).toHaveCount(3);
- await expect(result.getByRole('region',{name:'案件適合スコア'})).toContainText('総合評価は参考値');
+ await expect(result.getByRole('region',{name:'案件適合スコア'})).toContainText('総合評価に必要な情報が不足');
  await expect(result.getByRole('region',{name:'案件適合スコア'})).not.toContainText('案件との適合度が低い');
  const info=result.getByRole('region',{name:'調査範囲と不明の内訳'});
  await expect(info.getByLabel('全体の取得率と本文利用率')).toContainText('全体のプロフィール取得率94.2%');
