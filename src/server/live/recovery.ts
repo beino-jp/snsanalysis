@@ -7,7 +7,7 @@ export interface RecoveryWorkflow {
  create(input:{id:string;params:{id:string;mode?:'remaining'|'profiles'|'likes';startIndex?:number;startBatch?:number}}):Promise<unknown>;
 }
 export async function recoverLivePreflight(owner:string,id:string,binding:RecoveryWorkflow){
- liveLimits();
+ const {monthly}=liveLimits();
  const email=owner.toLowerCase();
  const row=(await query('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2',[id,email]))[0];
  if(!row)throw Error('RECOVERY_UNAVAILABLE');
@@ -24,10 +24,15 @@ export async function recoverLivePreflight(owner:string,id:string,binding:Recove
   const ledger=(await q('SELECT * FROM live_budget_months WHERE period=$1 FOR UPDATE',[row.period]))[0];
   const locked=(await q('SELECT * FROM live_analyses WHERE id=$1 AND owner_email=$2 FOR UPDATE',[id,email]))[0];
   const ops=await q('SELECT key,state FROM live_operations WHERE analysis_id=$1 FOR UPDATE',[id]);
-  if(!locked||!recoverablePreflight(locked,ops)||!ledger||ledger.reserved_yen<locked.ceiling_yen)throw Error('RECOVERY_UNAVAILABLE');
+  if(!locked||!recoverablePreflight(locked,ops)||!ledger||ledger.reserved_yen<locked.ceiling_yen||ledger.spent_yen+ledger.reserved_yen>monthly)throw Error('RECOVERY_UNAVAILABLE');
   // Preserve the original preflight intent. Only the proven-unstarted acquisition gets a new intent.
   await q("UPDATE live_operations SET key='preflight-before-recovery' WHERE analysis_id=$1 AND key='acquire'",[id]);
   const checkpoint={...locked.checkpoint,recovery:{workflowId,sourceStatus:old.status,requestedAt:new Date().toISOString(),dispatch:'requested'}};
+  if(checkpoint.sampleSize===200){
+   checkpoint.recovery={...checkpoint.recovery,priorFailure:checkpoint.failure,priorWorkflowFailure:checkpoint.workflowFailure};
+   delete checkpoint.failure;
+   delete checkpoint.workflowFailure;
+  }
   await q("UPDATE live_analyses SET status='queued',error=NULL,checkpoint=$2 WHERE id=$1",[id,JSON.stringify(checkpoint)]);
  });
  try{

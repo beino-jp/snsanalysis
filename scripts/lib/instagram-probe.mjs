@@ -95,7 +95,7 @@ export function validateBuild(build, step) {
   const props = schema.properties ?? {};
   if(step.key==='likes'){
     const fields=build.actorDefinition?.storages?.dataset?.fields?.properties??{};
-    if(step.actor!=='lance_api/instagram-likers-scraper'||build.buildNumber!=='1.0.27'||props.posts?.type!=='array'||props.resultsLimit?.type!=='integer'||props.resultsLimit.minimum!==1||props.resultsLimit.maximum!==1000||fields.userId?.type!=='string'||fields.sourceShortcode?.type!=='string'||!Array.isArray(fields.username?.type)||!fields.username.type.includes('string')||step.input.posts?.length!==1||step.input.resultsLimit!==step.limit||![20,1000].includes(step.limit))throw Error('LIKERS_BUILD_REVIEW_REQUIRED');
+    if(step.actor!=='lance_api/instagram-likers-scraper'||build.buildNumber!=='1.0.27'||props.posts?.type!=='array'||props.resultsLimit?.type!=='integer'||props.resultsLimit.minimum!==1||props.resultsLimit.maximum!==1000||fields.userId?.type!=='string'||fields.sourceShortcode?.type!=='string'||!Array.isArray(fields.username?.type)||!fields.username.type.includes('string')||step.input.posts?.length!==1||step.input.resultsLimit!==step.limit||![20,180,1000].includes(step.limit))throw Error('LIKERS_BUILD_REVIEW_REQUIRED');
     return build.buildNumber;
   }
   if (

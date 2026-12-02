@@ -60,7 +60,7 @@ export default async function LiveStatus(){
    <p>実行の開始を記録してから外部APIを呼ぶ仕組みです。予約枠の解除や処理の再開は、保存状態と外部の実行状況を照合して判断します。</p>
   </section>}
   {record?.continuation&&<LiveContinuation id={record.id} plan={record.continuation}/>}
-  {record?.canRecover&&<LiveRecovery id={record.id}/>}
+  {record?.canRecover&&<LiveRecovery id={record.id} sample={record.ceilingYen===700}/>}
   {record?.profileQuota&&<LiveProfileQuotaRecovery id={record.id} savedProfiles={record.profileQuota.savedProfiles}/>}
   {record?.likesRecovery&&<LiveLikesRecovery id={record.id} plan={record.likesRecovery}/>}
   {record&&(record.status==='completed'||record.analysisFinished)&&<section className="panel live-card" aria-label="保存データでの判定検証">
